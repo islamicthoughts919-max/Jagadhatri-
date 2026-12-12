@@ -15,12 +15,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,17 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -48,13 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -76,16 +59,12 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.ExternalPlayerLauncher
-import com.example.data.Zee5Catalog
 import com.example.data.Zee5UrlGuard
-import com.example.ui.components.EpisodeFilterSheet
 import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.ShieldsControlSheet
-import com.example.ui.screens.SavedAndFilterScreen
-import com.example.ui.screens.SerialsHubScreen
-import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.screens.FastFrontendScreen
+import com.example.ui.theme.ObsidianBg
 import com.example.ui.tv.TvPlayerOverlay
-import com.example.ui.tv.TvZee5HomeExperience
 import com.example.ui.tv.rememberIsTvDevice
 import com.example.ui.tv.tvFocusRing
 import com.example.ui.web.OfficialZee5WebViewContainer
@@ -98,17 +77,23 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
     var isVideoFullscreen by remember { mutableStateOf(false) }
 
     val isHardwareTv = rememberIsTvDevice()
-    val useTvCinemaUi = isHardwareTv || state.prefs.easyTvModeOnPhone
 
-    // Auto-dismiss transient status banners
+    // Reset fullscreen state automatically whenever leaving the on-demand player
+    LaunchedEffect(state.isWebViewNeeded) {
+        if (!state.isWebViewNeeded) {
+            isVideoFullscreen = false
+        }
+    }
+
+    // Auto-dismiss transient status pills
     LaunchedEffect(state.statusBanner) {
         if (state.statusBanner != null) {
-            delay(2_600L)
+            delay(2_400L)
             viewModel.dismissStatusBanner()
         }
     }
 
-    // Automatically launch selected external player (VLC, MX Player, Nova, etc.) when an episode stream is detected
+    // Auto-launch chosen external video player (VLC, MX Player, Nova, etc.) when stream is detected
     LaunchedEffect(viewModel) {
         viewModel.autoExternalLaunchEvents.collect { event ->
             val result = ExternalPlayerLauncher.launchWithPlayer(
@@ -119,311 +104,191 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             )
             when {
                 result.launched && !result.usedFallbackChooser ->
-                    viewModel.showStatusBanner("Opening stream in ${result.targetLabel}")
+                    viewModel.showStatusBanner("Opening in ${result.targetLabel}")
                 result.launched && result.usedFallbackChooser ->
-                    viewModel.showStatusBanner("${result.targetLabel} not installed — choose a video player")
+                    viewModel.showStatusBanner("${result.targetLabel} not installed — choose a player")
                 else ->
-                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova to play streams externally")
+                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova for external playback")
             }
         }
     }
 
-    // Intercept hardware Back cleanly for both ZEE5-TV mode and Phone mode
-    val backEnabled = if (useTvCinemaUi) {
-        isVideoFullscreen ||
-            state.tvScreenMode != TvScreenMode.BROWSE_NATIVE ||
-            state.tvDestination != TvDestination.HOME
-    } else {
-        isVideoFullscreen ||
-            state.selectedTab != AppDestination.WATCH ||
-            state.canGoBack
-    }
+    // Clean, predictable Back behavior on both TV remote and phone gestures
+    val backEnabled = isVideoFullscreen ||
+        state.screenMode != AppScreenMode.FRONTEND_BROWSE ||
+        state.selectedTab != FrontendTab.HOME
 
     BackHandler(enabled = backEnabled) {
-        if (useTvCinemaUi) {
-            when {
-                isVideoFullscreen -> viewModel.goBackInWebView()
-                state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER -> viewModel.exitTvPlayerToBrowse()
-                state.tvScreenMode == TvScreenMode.FULL_WEB_MODE -> viewModel.exitTvPlayerToBrowse()
-                state.tvDestination != TvDestination.HOME -> viewModel.selectTvDestination(TvDestination.HOME)
-            }
-        } else {
-            when {
-                isVideoFullscreen -> viewModel.goBackInWebView()
-                state.selectedTab != AppDestination.WATCH -> viewModel.selectTab(AppDestination.WATCH)
-                state.canGoBack -> viewModel.goBackInWebView()
-            }
+        when {
+            isVideoFullscreen -> viewModel.goBackInWebView()
+            state.screenMode == AppScreenMode.OFFICIAL_WEB_BROWSER && state.canGoBack ->
+                viewModel.goBackInWebView()
+            state.screenMode != AppScreenMode.FRONTEND_BROWSE ->
+                viewModel.exitPlayerToFrontend()
+            state.selectedTab != FrontendTab.HOME ->
+                viewModel.selectTab(FrontendTab.HOME)
         }
     }
 
-    // Determine whether the mounted official ZEE5 WebView should be interactive in the foreground
-    val webViewInteractive = if (useTvCinemaUi) {
-        state.tvScreenMode != TvScreenMode.BROWSE_NATIVE
-    } else {
-        state.selectedTab == AppDestination.WATCH
-    }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+    ) {
+        val isWideScreen = maxWidth >= 600.dp
 
-    val webViewTheaterMode = useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER
+        // 1. Ultra-fast 100% Native Frontend (always instant; zero WebView while browsing!)
+        FastFrontendScreen(
+            state = state,
+            isHardwareTv = isHardwareTv,
+            isWideScreen = isWideScreen,
+            onSelectTab = viewModel::selectTab,
+            onSelectSerial = viewModel::selectSerial,
+            onPlayLatestEpisode = viewModel::playLatestEpisode,
+            onPlayEpisode = viewModel::playEpisode,
+            onResumeLastWatched = viewModel::resumeLastWatched,
+            onRefreshEpisodes = viewModel::refreshCurrentSerial,
+            onSearchQueryChange = viewModel::updateSerialSearchQuery,
+            onSubmitOfficialSearch = viewModel::submitOfficialTeluguSearch,
+            onOpenOfficialWeb = viewModel::openOfficialWebPage,
+            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
+            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
+            onSetShieldsEnabled = viewModel::setShieldsEnabled,
+            onSelectShieldLevel = viewModel::setShieldLevel,
+            onClearSiteData = viewModel::clearZee5SiteDataAndReload,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(1f)
+        )
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val usePhoneNavRail = !useTvCinemaUi && maxWidth >= 600.dp
-
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (!useTvCinemaUi && !usePhoneNavRail && !isVideoFullscreen) {
-                    BottomNavigationBar(
-                        selectedTab = state.selectedTab,
-                        onSelectTab = viewModel::selectTab
-                    )
-                }
-            }
-        ) { innerPadding ->
-            Row(
+        // 2. Lazy On-Demand Official ZEE5 Player / Sign-In Layer
+        // Mounted ONLY when playing an episode or signing in — freed immediately when returning Home!
+        if (state.isWebViewNeeded) {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .background(ObsidianBg)
+                    .zIndex(3f)
             ) {
-                if (usePhoneNavRail && !isVideoFullscreen) {
-                    SideNavigationRail(
-                        selectedTab = state.selectedTab,
-                        onSelectTab = viewModel::selectTab
+                if (state.screenMode == AppScreenMode.OFFICIAL_WEB_BROWSER && !isVideoFullscreen) {
+                    OfficialWebTopBar(
+                        state = state,
+                        onReturnHome = viewModel::exitPlayerToFrontend,
+                        onOpenShields = viewModel::openShieldsSheet,
+                        onOpenQuickActions = viewModel::openQuickActionsSheet
                     )
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Single mounted Official ZEE5 WebView instance: powers BOTH TV Cinema Mode & Phone Mode seamlessly
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .zIndex(if (webViewInteractive) 2f else 0f)
-                            .alpha(if (useTvCinemaUi || state.selectedTab == AppDestination.WATCH) 1f else 0f)
-                    ) {
-                        if (!useTvCinemaUi && !isVideoFullscreen) {
-                            WatchTopChrome(
-                                state = state,
-                                onBack = viewModel::goBackInWebView,
-                                onOpenShieldsSheet = viewModel::openShieldsSheet,
-                                onOpenEpisodesSheet = viewModel::openEpisodesSheet,
-                                onOpenQuickActions = viewModel::openQuickActionsSheet
-                            )
-                        } else if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULL_WEB_MODE && !isVideoFullscreen) {
-                            TvFullWebReturnBar(
-                                title = state.pageTitle,
-                                onReturnToTvHome = viewModel::exitTvPlayerToBrowse
-                            )
-                        }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    OfficialZee5WebViewContainer(
+                        initialUrl = state.currentUrl,
+                        teluguFilterEnabled = state.prefs.teluguFilterEnabled,
+                        desktopModeEnabled = state.prefs.desktopModeEnabled,
+                        streamQualityMode = state.prefs.streamQualityMode,
+                        shieldsEnabled = state.prefs.shieldsEnabled,
+                        shieldLevel = state.prefs.shieldLevel,
+                        cosmeticBlockingEnabled = state.prefs.cosmeticBlockingEnabled,
+                        isInteractiveVisible = true,
+                        tvTheaterMode = state.screenMode == AppScreenMode.FULLSCREEN_PLAYER,
+                        commands = viewModel.webCommands,
+                        onPageStarted = viewModel::onWebPageStarted,
+                        onProgressChanged = viewModel::onWebProgressChanged,
+                        onNavigationUpdated = viewModel::onWebNavigationStateUpdated,
+                        onPageError = viewModel::onWebPageError,
+                        onLinksExtracted = viewModel::onExtractedLinksUpdated,
+                        onRequestBlocked = viewModel::onRequestBlocked,
+                        onStreamDetected = viewModel::onStreamDetected,
+                        onBlockedExternalUrl = viewModel::showStatusBanner,
+                        onDrmUnavailable = viewModel::onDrmUnavailable,
+                        onFullscreenChanged = { isVideoFullscreen = it }
+                    )
 
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            OfficialZee5WebViewContainer(
-                                initialUrl = Zee5Catalog.DEFAULT_START_URL,
-                                teluguFilterEnabled = state.prefs.teluguFilterEnabled,
-                                desktopModeEnabled = state.prefs.desktopModeEnabled,
-                                streamQualityMode = state.prefs.streamQualityMode,
-                                shieldsEnabled = state.prefs.shieldsEnabled,
-                                shieldLevel = state.prefs.shieldLevel,
-                                cosmeticBlockingEnabled = state.prefs.cosmeticBlockingEnabled,
-                                isInteractiveVisible = webViewInteractive,
-                                tvTheaterMode = webViewTheaterMode,
-                                commands = viewModel.webCommands,
-                                onPageStarted = viewModel::onWebPageStarted,
-                                onProgressChanged = viewModel::onWebProgressChanged,
-                                onNavigationUpdated = viewModel::onWebNavigationStateUpdated,
-                                onPageError = viewModel::onWebPageError,
-                                onLinksExtracted = viewModel::onExtractedLinksUpdated,
-                                onRequestBlocked = viewModel::onRequestBlocked,
-                                onStreamDetected = viewModel::onStreamDetected,
-                                onBlockedExternalUrl = viewModel::showStatusBanner,
-                                onDrmUnavailable = viewModel::onDrmUnavailable,
-                                onFullscreenChanged = { isVideoFullscreen = it }
-                            )
-
-                            // Helpful non-blocking notice on emulators/devices lacking Widevine DRM
-                            if (webViewInteractive && state.showDrmUnavailableNotice && !isVideoFullscreen) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(12.dp)
-                                        .fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "This device/emulator lacks Widevine DRM. Free streams work here; DRM episodes need a certified phone/TV or Chrome.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        IconButton(
-                                            onClick = { openSafeExternalUrl(context, state.currentUrl) },
-                                            modifier = Modifier.testTag("drm_notice_open_browser")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                                contentDescription = stringResource(R.string.cd_open_external),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = viewModel::dismissDrmNotice,
-                                            modifier = Modifier.testTag("drm_notice_dismiss")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss DRM notice",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            val errorMsg = state.pageError
-                            if (webViewInteractive && errorMsg != null) {
-                                WebErrorOverlay(
-                                    message = errorMsg,
-                                    onRetry = viewModel::reloadWebView
-                                )
-                            }
-                        }
-                    }
-
-                    // ZEE5-TV-Style Native Elder-Friendly Living Room Experience
-                    if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.BROWSE_NATIVE) {
-                        TvZee5HomeExperience(
-                            state = state,
-                            isHardwareTv = isHardwareTv,
-                            onSelectTvDestination = viewModel::selectTvDestination,
-                            onSelectShow = viewModel::selectTvShow,
-                            onPlayLatestEpisode = viewModel::playLatestTvEpisode,
-                            onPlayEpisode = viewModel::playTvEpisode,
-                            onResumeLastWatched = viewModel::resumeLastWatchedInTv,
-                            onRefreshEpisodes = viewModel::refreshTvShowEpisodes,
-                            onOpenFullWebMode = viewModel::openTvFullWebMode,
-                            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
-                            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
-                            onSetShieldsEnabled = viewModel::setShieldsEnabled,
-                            onSelectShieldLevel = viewModel::setShieldLevel,
-                            onToggleEasyTvModeOnPhone = viewModel::setEasyTvModeOnPhone,
+                    // Slim top loading bar while episode stream buffers
+                    if (state.isWebLoading && state.screenMode == AppScreenMode.FULLSCREEN_PLAYER) {
+                        LinearProgressIndicator(
+                            progress = { state.loadProgress.coerceIn(8, 100) / 100f },
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = ObsidianBg,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .zIndex(3f)
-                        )
-                    }
-
-                    // Auto-hiding ZEE5-TV Fullscreen Player Remote Control Overlay
-                    if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER && !isVideoFullscreen) {
-                        TvPlayerOverlay(
-                            episodeTitle = state.pageTitle,
-                            showName = state.selectedTvSerial.title,
-                            pageBlockedCount = state.pageBlockedCount,
-                            qualityLabel = state.prefs.streamQualityMode.label,
-                            hasPreviousEpisode = state.hasPreviousEpisode,
-                            hasNextEpisode = state.hasNextEpisode,
-                            hasExternalStream = state.bestDetectedStream != null,
-                            onBackToEpisodes = viewModel::exitTvPlayerToBrowse,
-                            onPlayPause = viewModel::toggleVideoPlayPause,
-                            onSeek = viewModel::seekVideoBy,
-                            onPreviousEpisode = viewModel::playPreviousTvEpisode,
-                            onNextEpisode = viewModel::playNextTvEpisode,
-                            onFullscreen = viewModel::requestVideoFullscreen,
-                            onOpenPlayerSwitcher = viewModel::openQuickActionsSheet,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .zIndex(4f)
-                        )
-                    }
-
-                    // Standard Phone Secondary Tabs
-                    if (!useTvCinemaUi && state.selectedTab == AppDestination.SERIALS && !isVideoFullscreen) {
-                        SerialsHubScreen(
-                            selectedCategory = state.selectedSerialCategory,
-                            searchQuery = state.serialSearchQuery,
-                            serials = state.filteredCatalogSerials,
-                            onSelectCategory = viewModel::selectSerialCategory,
-                            onSearchQueryChange = viewModel::updateSerialSearchQuery,
-                            onSubmitOfficialSearch = viewModel::submitOfficialTeluguSearch,
-                            onOpenOfficialUrl = viewModel::openOfficialUrl,
-                            modifier = Modifier
-                                .fillMaxSize()
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
                                 .statusBarsPadding()
-                                .zIndex(3f)
+                                .height(3.dp)
                         )
                     }
 
-                    if (!useTvCinemaUi && state.selectedTab == AppDestination.SAVED && !isVideoFullscreen) {
-                        SavedAndFilterScreen(
-                            prefs = state.prefs,
-                            totalBlockedCount = state.totalBlockedCount,
-                            onOpenOfficialUrl = viewModel::openOfficialUrl,
-                            onRemoveBookmark = viewModel::removeBookmark,
-                            onSetTeluguFilter = viewModel::setTeluguFilterEnabled,
-                            onSetFullEpisodesOnly = viewModel::setFullEpisodesOnly,
-                            onSetHideNonTelugu = viewModel::setHideNonTeluguLinks,
-                            onSetDesktopMode = viewModel::setDesktopModeEnabled,
-                            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
-                            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
-                            onSetShieldsEnabled = viewModel::setShieldsEnabled,
-                            onSelectShieldLevel = viewModel::setShieldLevel,
-                            onClearSiteData = viewModel::clearZee5SiteDataAndReload,
+                    // Non-blocking notice only on emulators/uncertified devices lacking Widevine DRM
+                    if (state.showDrmUnavailableNotice && !isVideoFullscreen) {
+                        DrmUnavailableBanner(
+                            onOpenBrowser = { openSafeExternalUrl(context, state.currentUrl) },
+                            onDismiss = viewModel::dismissDrmNotice,
                             modifier = Modifier
-                                .fillMaxSize()
+                                .align(Alignment.TopCenter)
                                 .statusBarsPadding()
-                                .zIndex(3f)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         )
                     }
 
-                    // Transient status pill
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = state.statusBanner != null && !isVideoFullscreen,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 18.dp)
-                            .zIndex(6f)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                            shadowElevation = 6.dp
-                        ) {
-                            Text(
-                                text = state.statusBanner.orEmpty(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                            )
-                        }
+                    val errorMsg = state.pageError
+                    if (errorMsg != null) {
+                        WebErrorOverlay(
+                            message = errorMsg,
+                            onRetry = viewModel::reloadWebView,
+                            onBackHome = viewModel::exitPlayerToFrontend
+                        )
                     }
                 }
             }
-        }
-    }
 
-    if (state.isEpisodesSheetOpen) {
-        EpisodeFilterSheet(
-            filteredLinks = state.filteredExtractedLinks,
-            episodeCount = state.episodeCount,
-            serialCount = state.serialCount,
-            filterMode = state.episodeFilterMode,
-            searchQuery = state.episodeSearchQuery,
-            parentSeriesUrl = state.parentSeriesUrl,
-            onSelectFilterMode = viewModel::setEpisodeFilterMode,
-            onSearchQueryChange = viewModel::updateEpisodeSearchQuery,
-            onRefreshScan = viewModel::openEpisodesSheet,
-            onOpenUrl = viewModel::openOfficialUrl,
-            onDismiss = viewModel::closeEpisodesSheet
-        )
+            // 3. Auto-hiding Elder-Friendly Fullscreen Player Controls Overlay
+            if (state.screenMode == AppScreenMode.FULLSCREEN_PLAYER && !isVideoFullscreen) {
+                TvPlayerOverlay(
+                    episodeTitle = state.pageTitle,
+                    showName = state.selectedSerial.title,
+                    pageBlockedCount = state.pageBlockedCount,
+                    qualityLabel = state.prefs.streamQualityMode.label,
+                    hasPreviousEpisode = state.hasPreviousEpisode,
+                    hasNextEpisode = state.hasNextEpisode,
+                    hasExternalStream = state.bestDetectedStream != null,
+                    onBackToEpisodes = viewModel::exitPlayerToFrontend,
+                    onPlayPause = viewModel::toggleVideoPlayPause,
+                    onSeek = viewModel::seekVideoBy,
+                    onPreviousEpisode = viewModel::playPreviousTvEpisode,
+                    onNextEpisode = viewModel::playNextTvEpisode,
+                    onFullscreen = viewModel::requestVideoFullscreen,
+                    onOpenPlayerSwitcher = viewModel::openQuickActionsSheet,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(4f)
+                )
+            }
+        }
+
+        // 4. Subtle Transient Status Pill
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.statusBanner != null && !isVideoFullscreen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+                .zIndex(6f)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = state.statusBanner.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                )
+            }
+        }
     }
 
     if (state.isShieldsSheetOpen) {
@@ -448,7 +313,6 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             isBookmarked = state.isCurrentBookmarked,
             desktopModeEnabled = state.prefs.desktopModeEnabled,
             teluguFilterEnabled = state.prefs.teluguFilterEnabled,
-            easyTvModeEnabled = state.prefs.easyTvModeOnPhone,
             preferredPlayer = state.prefs.preferredPlayer,
             streamQualityMode = state.prefs.streamQualityMode,
             detectedStreams = state.detectedStreams,
@@ -464,7 +328,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                     preferredPlayer = player
                 )
                 if (!result.launched) {
-                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova Video Player to open streams externally")
+                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova to open externally")
                 } else if (result.usedFallbackChooser) {
                     viewModel.showStatusBanner("${result.targetLabel} not installed — choose a player")
                 }
@@ -479,118 +343,58 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             onReloadPage = viewModel::reloadWebView,
             onToggleDesktopMode = viewModel::setDesktopModeEnabled,
             onToggleTeluguFilter = viewModel::setTeluguFilterEnabled,
-            onToggleEasyTvMode = viewModel::setEasyTvModeOnPhone,
-            onQuickOpenUrl = viewModel::openOfficialUrl,
+            onQuickOpenUrl = viewModel::openOfficialWebPage,
             onDismiss = viewModel::closeQuickActionsSheet
         )
     }
 }
 
 @Composable
-private fun TvFullWebReturnBar(
-    title: String,
-    onReturnToTvHome: () -> Unit
+private fun OfficialWebTopBar(
+    state: MainUiState,
+    onReturnHome: () -> Unit,
+    onOpenShields: () -> Unit,
+    onOpenQuickActions: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Button(
-                onClick = onReturnToTvHome,
-                modifier = Modifier
-                    .tvFocusRing(RoundedCornerShape(50))
-                    .testTag("tv_return_to_home_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Back to Easy TV Home")
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun WatchTopChrome(
-    state: MainUiState,
-    onBack: () -> Unit,
-    onOpenShieldsSheet: () -> Unit,
-    onOpenEpisodesSheet: () -> Unit,
-    onOpenQuickActions: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth()
-    ) {
         Column(modifier = Modifier.statusBarsPadding()) {
-            // Minimal single-row distraction-free cinema bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (state.canGoBack) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("webview_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                // Clean Title + subtle live verified indicator dot
-                Row(
+                Button(
+                    onClick = onReturnHome,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .tvFocusRing(RoundedCornerShape(50))
+                        .testTag("web_return_home_button")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(VerifiedEmerald)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = state.pageTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Home")
                 }
 
-                // Brave-style Shields Pill
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Text(
+                    text = state.pageTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (state.prefs.shieldsEnabled) {
@@ -601,7 +405,7 @@ private fun WatchTopChrome(
                     modifier = Modifier
                         .tvFocusRing(RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onOpenShieldsSheet)
+                        .clickable(onClick = onOpenShields)
                         .testTag("open_shields_sheet_button")
                 ) {
                     Row(
@@ -633,100 +437,76 @@ private fun WatchTopChrome(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Clean Episodes Filter Pill
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                IconButton(
+                    onClick = onOpenQuickActions,
                     modifier = Modifier
-                        .tvFocusRing(RoundedCornerShape(50))
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onOpenEpisodesSheet)
-                        .testTag("open_episodes_sheet_button")
+                        .tvFocusRing(CircleShape)
+                        .testTag("open_quick_actions_button")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = stringResource(R.string.cd_episodes_sheet),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        val badgeLabel = if (state.episodeCount > 0) {
-                            "${stringResource(R.string.episodes_filter_button)} (${state.episodeCount})"
-                        } else {
-                            stringResource(R.string.episodes_filter_button)
-                        }
-                        Text(
-                            text = badgeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                // Clean Player Switcher & Menu Button
-                if (state.prefs.preferredPlayer.isExternal) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier
-                            .tvFocusRing(RoundedCornerShape(50))
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onOpenQuickActions)
-                            .testTag("open_quick_actions_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = state.prefs.preferredPlayer.shortLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    }
-                } else {
-                    IconButton(
-                        onClick = onOpenQuickActions,
-                        modifier = Modifier
-                            .tvFocusRing(CircleShape)
-                            .testTag("open_quick_actions_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Player and page options",
-                            tint = if (state.detectedStreams.isNotEmpty()) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Player and page options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            if (state.isLoading) {
+            if (state.isWebLoading) {
                 LinearProgressIndicator(
-                    progress = { (state.loadProgress.coerceIn(5, 100)) / 100f },
+                    progress = { state.loadProgress.coerceIn(5, 100) / 100f },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp)
                 )
-            } else {
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrmUnavailableBanner(
+    onOpenBrowser: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "This device lacks Widevine DRM. Free streams play here; DRM episodes require a certified phone/TV or Chrome.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(
+                onClick = onOpenBrowser,
+                modifier = Modifier.testTag("drm_notice_open_browser")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = stringResource(R.string.cd_open_external),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("drm_notice_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss DRM notice",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -736,12 +516,13 @@ private fun WatchTopChrome(
 @Composable
 private fun WebErrorOverlay(
     message: String,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onBackHome: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+            .background(ObsidianBg.copy(alpha = 0.96f))
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -754,7 +535,7 @@ private fun WebErrorOverlay(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Unable to load official ZEE5",
+                text = "Unable to load episode",
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -764,174 +545,31 @@ private fun WebErrorOverlay(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(18.dp))
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.testTag("retry_webview_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Retry")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(50))
+                        .testTag("retry_webview_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Retry")
+                }
+                Button(
+                    onClick = onBackHome,
+                    modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(50))
+                        .testTag("error_back_home_button")
+                ) {
+                    Text("Back to Home")
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun BottomNavigationBar(
-    selectedTab: AppDestination,
-    onSelectTab: (AppDestination) -> Unit
-) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        windowInsets = WindowInsets.navigationBars
-    ) {
-        NavigationBarItem(
-            selected = selectedTab == AppDestination.WATCH,
-            onClick = { onSelectTab(AppDestination.WATCH) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.WATCH) {
-                        Icons.Rounded.PlayCircle
-                    } else {
-                        Icons.Outlined.PlayCircle
-                    },
-                    contentDescription = stringResource(R.string.nav_watch)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_watch)) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("nav_tab_watch")
-        )
-
-        NavigationBarItem(
-            selected = selectedTab == AppDestination.SERIALS,
-            onClick = { onSelectTab(AppDestination.SERIALS) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.SERIALS) {
-                        Icons.Rounded.LiveTv
-                    } else {
-                        Icons.Outlined.LiveTv
-                    },
-                    contentDescription = stringResource(R.string.nav_serials)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_serials)) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("nav_tab_serials")
-        )
-
-        NavigationBarItem(
-            selected = selectedTab == AppDestination.SAVED,
-            onClick = { onSelectTab(AppDestination.SAVED) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.SAVED) {
-                        Icons.Rounded.Bookmark
-                    } else {
-                        Icons.Outlined.BookmarkBorder
-                    },
-                    contentDescription = stringResource(R.string.nav_saved)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_saved)) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("nav_tab_saved")
-        )
-    }
-}
-
-@Composable
-private fun SideNavigationRail(
-    selectedTab: AppDestination,
-    onSelectTab: (AppDestination) -> Unit
-) {
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.statusBarsPadding()
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        NavigationRailItem(
-            selected = selectedTab == AppDestination.WATCH,
-            onClick = { onSelectTab(AppDestination.WATCH) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.WATCH) {
-                        Icons.Rounded.PlayCircle
-                    } else {
-                        Icons.Outlined.PlayCircle
-                    },
-                    contentDescription = stringResource(R.string.nav_watch)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_watch)) },
-            colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("rail_tab_watch")
-        )
-
-        NavigationRailItem(
-            selected = selectedTab == AppDestination.SERIALS,
-            onClick = { onSelectTab(AppDestination.SERIALS) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.SERIALS) {
-                        Icons.Rounded.LiveTv
-                    } else {
-                        Icons.Outlined.LiveTv
-                    },
-                    contentDescription = stringResource(R.string.nav_serials)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_serials)) },
-            colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("rail_tab_serials")
-        )
-
-        NavigationRailItem(
-            selected = selectedTab == AppDestination.SAVED,
-            onClick = { onSelectTab(AppDestination.SAVED) },
-            icon = {
-                Icon(
-                    imageVector = if (selectedTab == AppDestination.SAVED) {
-                        Icons.Rounded.Bookmark
-                    } else {
-                        Icons.Outlined.BookmarkBorder
-                    },
-                    contentDescription = stringResource(R.string.nav_saved)
-                )
-            },
-            label = { Text(stringResource(R.string.nav_saved)) },
-            colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("rail_tab_saved")
-        )
     }
 }
 

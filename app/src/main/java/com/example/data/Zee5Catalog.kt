@@ -17,6 +17,7 @@ data class OfficialSerialEntry(
     val category: SerialCategory,
     val url: String,
     val badge: String,
+    val zee5ShowId: String? = null,
     val isDirectSeriesPage: Boolean = true
 )
 
@@ -28,11 +29,11 @@ data class OfficialShortcut(
 
 object Zee5Catalog {
     // Default landing page: official Jagadhatri serial page on ZEE5
+    const val JAGADHATRI_SHOW_ID = "0-6-4z5414712"
     const val JAGADHATRI_SERIES_URL =
-        "https://www.zee5.com/tv-shows/details/jagadhatri/0-6-4z5414712"
+        "https://www.zee5.com/tv-shows/details/jagadhatri/$JAGADHATRI_SHOW_ID"
 
     const val DEFAULT_START_URL = JAGADHATRI_SERIES_URL
-
     const val DEFAULT_START_TITLE = "Jagadhatri"
 
     const val TELUGU_TV_SHOWS_HUB_URL = "https://www.zee5.com/tv-shows/telugu"
@@ -41,7 +42,7 @@ object Zee5Catalog {
     val quickHubShortcuts: List<OfficialShortcut> = listOf(
         OfficialShortcut(
             id = "jagadhatri_all",
-            label = "Jagadhatri Page",
+            label = "Jagadhatri",
             url = JAGADHATRI_SERIES_URL
         ),
         OfficialShortcut(
@@ -69,7 +70,8 @@ object Zee5Catalog {
             subtitle = "Secret officer balancing family duties & undercover missions",
             category = SerialCategory.DRAMA,
             url = JAGADHATRI_SERIES_URL,
-            badge = "Featured"
+            badge = "Featured",
+            zee5ShowId = JAGADHATRI_SHOW_ID
         ),
         OfficialSerialEntry(
             id = "nindu_noorella_saavasam",
@@ -78,7 +80,8 @@ object Zee5Catalog {
             subtitle = "Emotional family drama following Amarendra & Bhagamati",
             category = SerialCategory.FAMILY,
             url = "https://www.zee5.com/tv-shows/details/nindu-noorella-savaasam/0-6-4357",
-            badge = "Prime Time"
+            badge = "Prime Time",
+            zee5ShowId = "0-6-4357"
         ),
         OfficialSerialEntry(
             id = "meghasandesam",
@@ -87,7 +90,8 @@ object Zee5Catalog {
             subtitle = "Intertwined destinies of Gagan and Bhoomi through family intrigue",
             category = SerialCategory.ROMANCE,
             url = "https://www.zee5.com/tv-shows/details/meghasandesam/0-6-4z5573866",
-            badge = "Popular"
+            badge = "Popular",
+            zee5ShowId = "0-6-4z5573866"
         ),
         OfficialSerialEntry(
             id = "prema_entha_madhuram",
@@ -96,7 +100,8 @@ object Zee5Catalog {
             subtitle = "Beloved romantic saga of Arya & Anu across generations",
             category = SerialCategory.ROMANCE,
             url = "https://www.zee5.com/tv-shows/details/prema-entha-madhuram/0-6-2342",
-            badge = "Classic Hit"
+            badge = "Classic Hit",
+            zee5ShowId = "0-6-2342"
         ),
         OfficialSerialEntry(
             id = "trinayani",
@@ -105,7 +110,8 @@ object Zee5Catalog {
             subtitle = "Supernatural drama of a woman gifted with visions of the future",
             category = SerialCategory.SUPERNATURAL,
             url = "https://www.zee5.com/tv-shows/details/trinayani/0-6-2917",
-            badge = "Mystery"
+            badge = "Mystery",
+            zee5ShowId = "0-6-2917"
         ),
         OfficialSerialEntry(
             id = "lakshmi_nivasam",
