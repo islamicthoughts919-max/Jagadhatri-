@@ -28,8 +28,10 @@ data class UserFilterPreferences(
     val shieldLevel: ShieldLevel = ShieldLevel.AGGRESSIVE,
     val cosmeticBlockingEnabled: Boolean = true,
     val desktopModeEnabled: Boolean = true,
+    val preferredPlayer: PreferredVideoPlayer = PreferredVideoPlayer.BUILT_IN,
+    val streamQualityMode: StreamQualityMode = StreamQualityMode.AUTO,
     val lastWatchedUrl: String = Zee5Catalog.DEFAULT_START_URL,
-    val lastWatchedTitle: String = "Jagadhatri — December 10, 2026",
+    val lastWatchedTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val bookmarks: List<SavedBookmark> = emptyList()
 )
 
@@ -43,6 +45,8 @@ class PreferencesRepository(private val context: Context) {
         val SHIELD_LEVEL = stringPreferencesKey("shield_level")
         val COSMETIC_BLOCKING = booleanPreferencesKey("cosmetic_blocking_enabled")
         val DESKTOP_MODE = booleanPreferencesKey("desktop_mode_enabled")
+        val PREFERRED_PLAYER = stringPreferencesKey("preferred_video_player")
+        val STREAM_QUALITY_MODE = stringPreferencesKey("stream_quality_mode")
         val LAST_URL = stringPreferencesKey("last_watched_url")
         val LAST_TITLE = stringPreferencesKey("last_watched_title")
         val BOOKMARKS = stringSetPreferencesKey("saved_bookmarks")
@@ -72,6 +76,18 @@ class PreferencesRepository(private val context: Context) {
                 ShieldLevel.valueOf(prefs[Keys.SHIELD_LEVEL] ?: ShieldLevel.AGGRESSIVE.name)
             }.getOrDefault(ShieldLevel.AGGRESSIVE)
 
+            val parsedPlayer = runCatching {
+                PreferredVideoPlayer.valueOf(
+                    prefs[Keys.PREFERRED_PLAYER] ?: PreferredVideoPlayer.BUILT_IN.name
+                )
+            }.getOrDefault(PreferredVideoPlayer.BUILT_IN)
+
+            val parsedQuality = runCatching {
+                StreamQualityMode.valueOf(
+                    prefs[Keys.STREAM_QUALITY_MODE] ?: StreamQualityMode.AUTO.name
+                )
+            }.getOrDefault(StreamQualityMode.AUTO)
+
             UserFilterPreferences(
                 teluguFilterEnabled = prefs[Keys.TELUGU_FILTER] ?: true,
                 fullEpisodesOnly = prefs[Keys.FULL_EPISODES_ONLY] ?: true,
@@ -80,8 +96,10 @@ class PreferencesRepository(private val context: Context) {
                 shieldLevel = parsedLevel,
                 cosmeticBlockingEnabled = prefs[Keys.COSMETIC_BLOCKING] ?: true,
                 desktopModeEnabled = prefs[Keys.DESKTOP_MODE] ?: true,
+                preferredPlayer = parsedPlayer,
+                streamQualityMode = parsedQuality,
                 lastWatchedUrl = safeLastUrl,
-                lastWatchedTitle = prefs[Keys.LAST_TITLE] ?: "Jagadhatri — December 10, 2026",
+                lastWatchedTitle = prefs[Keys.LAST_TITLE] ?: Zee5Catalog.DEFAULT_START_TITLE,
                 bookmarks = parsedBookmarks
             )
         }
@@ -112,6 +130,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDesktopModeEnabled(enabled: Boolean) {
         context.appPreferencesDataStore.edit { it[Keys.DESKTOP_MODE] = enabled }
+    }
+
+    suspend fun setPreferredPlayer(player: PreferredVideoPlayer) {
+        context.appPreferencesDataStore.edit { it[Keys.PREFERRED_PLAYER] = player.name }
+    }
+
+    suspend fun setStreamQualityMode(mode: StreamQualityMode) {
+        context.appPreferencesDataStore.edit { it[Keys.STREAM_QUALITY_MODE] = mode.name }
     }
 
     suspend fun saveLastVisited(url: String, title: String) {

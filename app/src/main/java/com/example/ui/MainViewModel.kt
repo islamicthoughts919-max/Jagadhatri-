@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BlockedRequestEvent
 import com.example.data.DetectedVideoStream
+import com.example.data.ExternalPlayerLauncher
 import com.example.data.ExtractedItemType
 import com.example.data.ExtractedZee5Link
 import com.example.data.OfficialSerialEntry
+import com.example.data.PreferredVideoPlayer
 import com.example.data.PreferencesRepository
 import com.example.data.SerialCategory
 import com.example.data.ShieldLevel
+import com.example.data.StreamQualityMode
 import com.example.data.UserFilterPreferences
 import com.example.data.Zee5Catalog
 import com.example.data.Zee5UrlGuard
@@ -45,6 +48,7 @@ sealed interface WebViewCommand {
     data object Reload : WebViewCommand
     data object ScanEpisodes : WebViewCommand
     data object TogglePlayPause : WebViewCommand
+    data object PauseInAppVideo : WebViewCommand
     data class SeekBySeconds(val seconds: Int) : WebViewCommand
     data object RequestVideoFullscreen : WebViewCommand
     data class ScrollPage(val deltaY: Int) : WebViewCommand
@@ -52,10 +56,16 @@ sealed interface WebViewCommand {
     data object ScanVideoStream : WebViewCommand
 }
 
+data class AutoExternalLaunchEvent(
+    val stream: DetectedVideoStream,
+    val title: String,
+    val player: PreferredVideoPlayer
+)
+
 data class MainUiState(
     val selectedTab: AppDestination = AppDestination.WATCH,
     val currentUrl: String = Zee5Catalog.DEFAULT_START_URL,
-    val pageTitle: String = "Jagadhatri — December 10, 2026",
+    val pageTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val loadProgress: Int = 0,
     val isLoading: Boolean = true,
     val canGoBack: Boolean = false,
@@ -86,12 +96,15 @@ data class MainUiState(
 
     val parentSeriesUrl: String?
         get() = Zee5UrlGuard.extractParentSeriesUrl(currentUrl)
+
+    val bestDetectedStream: DetectedVideoStream?
+        get() = ExternalPlayerLauncher.selectPreferredStream(detectedStreams, prefs.streamQualityMode)
 }
 
 private data class InternalUiState(
     val selectedTab: AppDestination = AppDestination.WATCH,
     val currentUrl: String = Zee5Catalog.DEFAULT_START_URL,
-    val pageTitle: String = "Jagadhatri — December 10, 2026",
+    val pageTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val loadProgress: Int = 0,
     val isLoading: Boolean = true,
     val canGoBack: Boolean = false,
@@ -120,6 +133,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _webCommands = MutableSharedFlow<WebViewCommand>(extraBufferCapacity = 8)
     val webCommands: SharedFlow<WebViewCommand> = _webCommands.asSharedFlow()
+
+    private val _autoExternalLaunchEvents = MutableSharedFlow<AutoExternalLaunchEvent>(extraBufferCapacity = 4)
+    val autoExternalLaunchEvents: SharedFlow<AutoExternalLaunchEvent> = _autoExternalLaunchEvents.asSharedFlow()
+
+    // Tracks the last episode URL that auto-launched an external player to avoid duplicate popups
+    private var lastAutoLaunchedPageUrl: String? = null
 
     val uiState: StateFlow<MainUiState> = combine(
         internalState,
@@ -226,6 +245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             uiState.value.prefs.teluguFilterEnabled
         )
         val resolvedTitle = displayTitle ?: Zee5UrlGuard.deriveReadableTitle(filteredUrl, null)
+        lastAutoLaunchedPageUrl = null
         internalState.update {
             it.copy(
                 selectedTab = AppDestination.WATCH,
@@ -233,6 +253,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pageTitle = resolvedTitle,
                 pageError = null,
                 isEpisodesSheetOpen = false,
+                detectedStreams = emptyList(),
                 statusBanner = null
             )
         }
@@ -253,7 +274,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reloadWebView() {
-        internalState.update { it.copy(pageError = null) }
+        lastAutoLaunchedPageUrl = null
+        internalState.update { it.copy(pageError = null, detectedStreams = emptyList()) }
         _webCommands.tryEmit(WebViewCommand.Reload)
     }
 
@@ -305,14 +327,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _webCommands.tryEmit(WebViewCommand.ScanVideoStream)
     }
 
+    fun pauseInAppVideo() {
+        _webCommands.tryEmit(WebViewCommand.PauseInAppVideo)
+    }
+
     fun onStreamDetected(stream: DetectedVideoStream) {
+        var added = false
         internalState.update { current ->
             if (current.detectedStreams.any { it.url == stream.url }) {
                 current
             } else {
-                current.copy(detectedStreams = (listOf(stream) + current.detectedStreams).take(8))
+                added = true
+                // Keep Adaptive Master manifests (Auto mode) ranked at the top
+                val merged = (listOf(stream) + current.detectedStreams)
+                    .sortedByDescending { it.isAdaptiveMaster }
+                    .take(8)
+                current.copy(detectedStreams = merged)
             }
         }
+
+        // If user selected an external player (e.g. VLC, MX Player, Nova) as their preferred player,
+        // automatically pause the in-app player and hand off the stream once on episode pages!
+        val snapshot = uiState.value
+        val preferred = snapshot.prefs.preferredPlayer
+        val isEpisodePage = snapshot.currentUrl.contains("/0-1-")
+        if (added &&
+            preferred.isExternal &&
+            isEpisodePage &&
+            lastAutoLaunchedPageUrl != snapshot.currentUrl
+        ) {
+            val chosenStream = ExternalPlayerLauncher.selectPreferredStream(
+                streams = snapshot.detectedStreams.ifEmpty { listOf(stream) },
+                qualityMode = snapshot.prefs.streamQualityMode
+            ) ?: stream
+            lastAutoLaunchedPageUrl = snapshot.currentUrl
+            _webCommands.tryEmit(WebViewCommand.PauseInAppVideo)
+            _autoExternalLaunchEvents.tryEmit(
+                AutoExternalLaunchEvent(
+                    stream = chosenStream,
+                    title = snapshot.pageTitle,
+                    player = preferred
+                )
+            )
+        }
+    }
+
+    fun setPreferredPlayer(player: PreferredVideoPlayer) {
+        viewModelScope.launch { repository.setPreferredPlayer(player) }
+        val message = if (player == PreferredVideoPlayer.BUILT_IN) {
+            "Switched to In-App ZEE5 Player"
+        } else {
+            "Video player set to ${player.shortLabel} — opens automatically on episodes"
+        }
+        showStatusBanner(message)
+        if (player.isExternal) {
+            lastAutoLaunchedPageUrl = null
+            _webCommands.tryEmit(WebViewCommand.ScanVideoStream)
+        }
+    }
+
+    fun setStreamQualityMode(mode: StreamQualityMode) {
+        viewModelScope.launch { repository.setStreamQualityMode(mode) }
+        showStatusBanner("Stream quality set to ${mode.label} mode")
     }
 
     fun setShieldsEnabled(enabled: Boolean) {
@@ -361,8 +437,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearZee5SiteDataAndReload() {
+        lastAutoLaunchedPageUrl = null
         showStatusBanner("Cleared ZEE5 cookies & cache — reloading")
-        internalState.update { it.copy(selectedTab = AppDestination.WATCH) }
+        internalState.update { it.copy(selectedTab = AppDestination.WATCH, detectedStreams = emptyList()) }
         _webCommands.tryEmit(WebViewCommand.ClearSiteDataAndReload)
     }
 
@@ -434,6 +511,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onWebPageStarted(url: String) {
         val readable = Zee5UrlGuard.deriveReadableTitle(url, null)
+        lastAutoLaunchedPageUrl = null
         internalState.update {
             it.copy(
                 currentUrl = url,
@@ -462,13 +540,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         canGoBack: Boolean,
         canGoForward: Boolean
     ) {
+        val previousUrl = internalState.value.currentUrl
+        val urlChanged = previousUrl != url
+        if (urlChanged) {
+            lastAutoLaunchedPageUrl = null
+        }
         val readable = Zee5UrlGuard.deriveReadableTitle(url, rawTitle)
         internalState.update {
             it.copy(
                 currentUrl = url,
                 pageTitle = readable,
                 canGoBack = canGoBack,
-                canGoForward = canGoForward
+                canGoForward = canGoForward,
+                detectedStreams = if (urlChanged) emptyList() else it.detectedStreams
             )
         }
         if (Zee5UrlGuard.isPrimaryZee5Host(url)) {

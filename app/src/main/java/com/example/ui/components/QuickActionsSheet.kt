@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -29,6 +34,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,14 +47,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DetectedVideoStream
+import com.example.data.ExternalPlayerLauncher
+import com.example.data.PreferredVideoPlayer
+import com.example.data.StreamQualityMode
 import com.example.data.Zee5Catalog
+import com.example.ui.theme.VerifiedEmerald
 import com.example.ui.tv.tvFocusRing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,8 +70,13 @@ fun QuickActionsSheet(
     isBookmarked: Boolean,
     desktopModeEnabled: Boolean,
     teluguFilterEnabled: Boolean,
+    preferredPlayer: PreferredVideoPlayer,
+    streamQualityMode: StreamQualityMode,
     detectedStreams: List<DetectedVideoStream>,
-    onLaunchExternalPlayer: (DetectedVideoStream) -> Unit,
+    bestDetectedStream: DetectedVideoStream?,
+    onSelectPreferredPlayer: (PreferredVideoPlayer) -> Unit,
+    onSelectStreamQualityMode: (StreamQualityMode) -> Unit,
+    onLaunchExternalPlayer: (DetectedVideoStream, PreferredVideoPlayer) -> Unit,
     onCopyStreamUrl: (String) -> Unit,
     onRescanVideoStream: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
@@ -70,6 +88,13 @@ fun QuickActionsSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+
+    val installedPlayerMap = remember(context) {
+        PreferredVideoPlayer.entries.associateWith { player ->
+            ExternalPlayerLauncher.isPlayerInstalled(context, player)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -94,11 +119,11 @@ fun QuickActionsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // External Video Player Card
+            // In-App Video Player Switcher Card (Built-in / VLC / MX / Nova / mpv / Kodi / Ask)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -115,10 +140,17 @@ fun QuickActionsSheet(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "External Video Player",
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                            Column {
+                                Text(
+                                    text = "Video Player",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "Active: ${preferredPlayer.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VerifiedEmerald
+                                )
+                            }
                         }
                         IconButton(
                             onClick = onRescanVideoStream,
@@ -133,41 +165,105 @@ fun QuickActionsSheet(
                         }
                     }
 
-                    if (detectedStreams.isEmpty()) {
-                        Text(
-                            text = "Tap Play on the episode for 2 seconds to detect the stream for VLC, MX Player, or Nova. DRM-protected episodes play best in the built-in player or Chrome.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                onOpenExternalBrowser()
-                                onDismiss()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusRing(RoundedCornerShape(50))
-                                .testTag("external_browser_fallback_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Selectable Player Chips (persistently changeable inside the app)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PreferredVideoPlayer.entries.forEach { player ->
+                            val selected = preferredPlayer == player
+                            val installed = installedPlayerMap[player] == true
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectPreferredPlayer(player) },
+                                label = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(player.shortLabel)
+                                        if (player.isExternal &&
+                                            player != PreferredVideoPlayer.ASK_EVERY_TIME &&
+                                            installed
+                                        ) {
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            VerifiedEmerald
+                                                        }
+                                                    )
+                                            )
+                                        }
+                                    }
+                                },
+                                leadingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .tvFocusRing(RoundedCornerShape(10.dp))
+                                    .testTag("player_chip_${player.name.lowercase()}")
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Open Page in Browser / ZEE5 App")
                         }
-                    } else {
-                        val primaryStream = detectedStreams.first()
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = preferredPlayer.description +
+                            if (preferredPlayer.isExternal &&
+                                preferredPlayer != PreferredVideoPlayer.ASK_EVERY_TIME &&
+                                installedPlayerMap[preferredPlayer] == false
+                            ) {
+                                " (Not installed yet — falls back to system player chooser)"
+                            } else {
+                                ""
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (bestDetectedStream != null) {
+                        val launchTarget = if (preferredPlayer.isExternal) {
+                            preferredPlayer
+                        } else {
+                            PreferredVideoPlayer.ASK_EVERY_TIME
+                        }
+                        val launchLabel = if (preferredPlayer.isExternal) {
+                            "Play Now in ${preferredPlayer.shortLabel}"
+                        } else {
+                            "Open Stream in VLC / MX / Nova"
+                        }
+
                         Text(
-                            text = "Detected ${primaryStream.format.label} on ${primaryStream.host}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "${bestDetectedStream.qualityLabel} • ${bestDetectedStream.format.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -176,7 +272,7 @@ fun QuickActionsSheet(
                         ) {
                             Button(
                                 onClick = {
-                                    onLaunchExternalPlayer(primaryStream)
+                                    onLaunchExternalPlayer(bestDetectedStream, launchTarget)
                                     onDismiss()
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -195,11 +291,11 @@ fun QuickActionsSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Play in VLC / MX / Nova")
+                                Text(launchLabel)
                             }
 
                             IconButton(
-                                onClick = { onCopyStreamUrl(primaryStream.url) },
+                                onClick = { onCopyStreamUrl(bestDetectedStream.url) },
                                 modifier = Modifier.testTag("copy_stream_url_button")
                             ) {
                                 Icon(
@@ -211,36 +307,105 @@ fun QuickActionsSheet(
                         }
 
                         if (detectedStreams.size > 1) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            detectedStreams.drop(1).take(3).forEachIndexed { idx, stream ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            onLaunchExternalPlayer(stream)
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${stream.format.label} • ${stream.host}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "Play",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.testTag("alt_stream_play_$idx")
-                                    )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            detectedStreams.filterNot { it.url == bestDetectedStream.url }
+                                .take(2)
+                                .forEachIndexed { idx, stream ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                onLaunchExternalPlayer(stream, launchTarget)
+                                                onDismiss()
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${stream.qualityLabel} • ${stream.format.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "Play",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("alt_stream_play_$idx")
+                                        )
+                                    }
                                 }
-                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                onOpenExternalBrowser()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusRing(RoundedCornerShape(50))
+                                .testTag("external_browser_fallback_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Open Page in Browser / ZEE5 App")
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Stream Mode Selector (Auto Mode Default)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Stream Quality Mode",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StreamQualityMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = streamQualityMode == mode,
+                                onClick = { onSelectStreamQualityMode(mode) },
+                                label = { Text(mode.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .tvFocusRing(RoundedCornerShape(10.dp))
+                                    .testTag("sheet_quality_${mode.name.lowercase()}")
+                            )
                         }
                     }
                 }
@@ -292,7 +457,7 @@ fun QuickActionsSheet(
             // Clean Toggles
             SheetSwitchRow(
                 title = "Desktop Mode (Full Episodes)",
-                subtitle = "Uses desktop layout so ZEE5 plays full episodes",
+                subtitle = "Prevents ZEE5 mobile-web promo fallbacks",
                 checked = desktopModeEnabled,
                 onCheckedChange = onToggleDesktopMode,
                 testTag = "sheet_desktop_mode_switch"
@@ -324,7 +489,7 @@ fun QuickActionsSheet(
                 QuickJumpChip(
                     label = "Jagadhatri",
                     onClick = {
-                        onQuickOpenUrl(Zee5Catalog.JAGADHATRI_SERIES_URL, "Jagadhatri — All Episodes")
+                        onQuickOpenUrl(Zee5Catalog.JAGADHATRI_SERIES_URL, "Jagadhatri")
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f)

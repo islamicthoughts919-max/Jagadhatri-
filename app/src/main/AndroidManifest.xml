@@ -13,6 +13,21 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Allow detecting installed external video players (VLC, MX, Nova, mpv, Just Player, Kodi) on Android 11+ -->
+    <queries>
+        <package android:name="org.videolan.vlc" />
+        <package android:name="com.mxtech.videoplayer.ad" />
+        <package android:name="com.mxtech.videoplayer.pro" />
+        <package android:name="org.courville.nova" />
+        <package android:name="is.xyz.mpv" />
+        <package android:name="com.brouken.player" />
+        <package android:name="org.xbmc.kodi" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"

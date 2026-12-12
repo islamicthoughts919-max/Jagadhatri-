@@ -53,7 +53,7 @@ object Zee5UrlGuard {
         "promo", "teaser", "trailer", "sneak peek", "sneak-peek",
         "preview", "highlight", "behind the scenes", "bts", "clip",
         "best scene", "short", "webisode", "recap", "making of",
-        "smart play", "smart-play", "catch up"
+        "smart play", "smart-play", "catch up", "glimpse", "upcoming"
     )
 
     private val nonSerialPathSegments = listOf(
@@ -253,11 +253,15 @@ object Zee5UrlGuard {
                 badgeText = "Clip / Promo"
             )
             hasEpisodeId || (detailsIdx >= 0 && segments.size >= detailsIdx + 4) || looksLikeEpisodeTitle -> {
+                val isBeforeTvOrPremium = lowerMeta.contains("before tv") ||
+                    lowerMeta.contains("before-tv") ||
+                    lowerMeta.contains("premium") ||
+                    lowerTitle.contains("before tv")
                 ExtractedZee5Link(
                     title = displayTitle,
                     url = normalizedUrl,
                     type = ExtractedItemType.EPISODE,
-                    badgeText = "Full Episode"
+                    badgeText = if (isBeforeTvOrPremium) "Before TV / Premium" else "Full Episode"
                 )
             }
             hasShowId || (detailsIdx >= 0 && segments.size == detailsIdx + 3) -> {

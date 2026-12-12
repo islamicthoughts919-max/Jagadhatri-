@@ -112,6 +112,26 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
         }
     }
 
+    // Automatically launch selected external player (VLC, MX Player, Nova, etc.) when an episode stream is detected
+    LaunchedEffect(viewModel) {
+        viewModel.autoExternalLaunchEvents.collect { event ->
+            val result = ExternalPlayerLauncher.launchWithPlayer(
+                context = context,
+                stream = event.stream,
+                episodeTitle = event.title,
+                preferredPlayer = event.player
+            )
+            when {
+                result.launched && !result.usedFallbackChooser ->
+                    viewModel.showStatusBanner("Opening stream in ${result.targetLabel}")
+                result.launched && result.usedFallbackChooser ->
+                    viewModel.showStatusBanner("${result.targetLabel} not installed — choose a video player")
+                else ->
+                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova to play streams externally")
+            }
+        }
+    }
+
     // Intercept hardware Back for fullscreen video, secondary tabs, or WebView history
     BackHandler(
         enabled = isVideoFullscreen ||
@@ -186,6 +206,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 initialUrl = Zee5Catalog.DEFAULT_START_URL,
                                 teluguFilterEnabled = state.prefs.teluguFilterEnabled,
                                 desktopModeEnabled = state.prefs.desktopModeEnabled,
+                                streamQualityMode = state.prefs.streamQualityMode,
                                 shieldsEnabled = state.prefs.shieldsEnabled,
                                 shieldLevel = state.prefs.shieldLevel,
                                 cosmeticBlockingEnabled = state.prefs.cosmeticBlockingEnabled,
@@ -288,6 +309,8 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                             onSetFullEpisodesOnly = viewModel::setFullEpisodesOnly,
                             onSetHideNonTelugu = viewModel::setHideNonTeluguLinks,
                             onSetDesktopMode = viewModel::setDesktopModeEnabled,
+                            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
+                            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
                             onSetShieldsEnabled = viewModel::setShieldsEnabled,
                             onSelectShieldLevel = viewModel::setShieldLevel,
                             onClearSiteData = viewModel::clearZee5SiteDataAndReload,
@@ -365,15 +388,24 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             isBookmarked = state.isCurrentBookmarked,
             desktopModeEnabled = state.prefs.desktopModeEnabled,
             teluguFilterEnabled = state.prefs.teluguFilterEnabled,
+            preferredPlayer = state.prefs.preferredPlayer,
+            streamQualityMode = state.prefs.streamQualityMode,
             detectedStreams = state.detectedStreams,
-            onLaunchExternalPlayer = { stream ->
-                val opened = ExternalPlayerLauncher.launchExternalPlayer(
+            bestDetectedStream = state.bestDetectedStream,
+            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
+            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
+            onLaunchExternalPlayer = { stream, player ->
+                viewModel.pauseInAppVideo()
+                val result = ExternalPlayerLauncher.launchWithPlayer(
                     context = context,
                     stream = stream,
-                    episodeTitle = state.pageTitle
+                    episodeTitle = state.pageTitle,
+                    preferredPlayer = player
                 )
-                if (!opened) {
+                if (!result.launched) {
                     viewModel.showStatusBanner("Install VLC, MX Player, or Nova Video Player to open streams externally")
+                } else if (result.usedFallbackChooser) {
+                    viewModel.showStatusBanner("${result.targetLabel} not installed — choose a player")
                 }
             },
             onCopyStreamUrl = { url ->
@@ -534,22 +566,46 @@ private fun WatchTopChrome(
                     }
                 }
 
-                // Clean Overflow / External Player Menu
-                IconButton(
-                    onClick = onOpenQuickActions,
-                    modifier = Modifier
-                        .tvFocusRing(CircleShape)
-                        .testTag("open_quick_actions_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Player and page options",
-                        tint = if (state.detectedStreams.isNotEmpty()) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                // Clean Player Switcher & Menu Button (shows active external player like VLC when selected)
+                if (state.prefs.preferredPlayer.isExternal) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier
+                            .tvFocusRing(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onOpenQuickActions)
+                            .testTag("open_quick_actions_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = state.prefs.preferredPlayer.shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                         }
-                    )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onOpenQuickActions,
+                        modifier = Modifier
+                            .tvFocusRing(CircleShape)
+                            .testTag("open_quick_actions_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Player and page options",
+                            tint = if (state.detectedStreams.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
             }
 

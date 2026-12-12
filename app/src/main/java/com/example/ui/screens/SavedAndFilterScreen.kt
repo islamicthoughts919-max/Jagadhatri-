@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.History
@@ -48,8 +51,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.PreferredVideoPlayer
 import com.example.data.SavedBookmark
 import com.example.data.ShieldLevel
+import com.example.data.StreamQualityMode
 import com.example.data.UserFilterPreferences
 import com.example.data.Zee5Catalog
 import com.example.ui.theme.VerifiedEmerald
@@ -65,6 +70,8 @@ fun SavedAndFilterScreen(
     onSetFullEpisodesOnly: (Boolean) -> Unit,
     onSetHideNonTelugu: (Boolean) -> Unit,
     onSetDesktopMode: (Boolean) -> Unit,
+    onSelectPreferredPlayer: (PreferredVideoPlayer) -> Unit,
+    onSelectStreamQualityMode: (StreamQualityMode) -> Unit,
     onSetShieldsEnabled: (Boolean) -> Unit,
     onSelectShieldLevel: (ShieldLevel) -> Unit,
     onClearSiteData: () -> Unit,
@@ -141,8 +148,8 @@ fun SavedAndFilterScreen(
                             OutlinedButton(
                                 onClick = {
                                     onOpenOfficialUrl(
-                                        Zee5Catalog.DEFAULT_START_URL,
-                                        "Jagadhatri — December 10, 2026"
+                                        Zee5Catalog.JAGADHATRI_SERIES_URL,
+                                        Zee5Catalog.DEFAULT_START_TITLE
                                     )
                                 },
                                 modifier = Modifier.testTag("reset_jagadhatri_button")
@@ -153,7 +160,97 @@ fun SavedAndFilterScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Jagadhatri Dec 10")
+                                Text("Jagadhatri Page")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // In-App Video Player & Auto Stream Mode Card
+            item(key = "player_and_stream_card") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cast,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Video Player & Stream Mode",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Switch between the built-in ZEE5 player or auto-open streams in VLC, MX Player, Nova, mpv, Just Player, or Kodi.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PreferredVideoPlayer.entries.forEach { player ->
+                                FilterChip(
+                                    selected = prefs.preferredPlayer == player,
+                                    onClick = { onSelectPreferredPlayer(player) },
+                                    label = { Text(player.shortLabel) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.testTag("saved_player_${player.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        Text(
+                            text = "Default Stream Quality",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = prefs.streamQualityMode.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StreamQualityMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = prefs.streamQualityMode == mode,
+                                    onClick = { onSelectStreamQualityMode(mode) },
+                                    label = { Text(mode.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.testTag("saved_quality_${mode.name.lowercase()}")
+                                )
                             }
                         }
                     }

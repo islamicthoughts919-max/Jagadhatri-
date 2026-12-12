@@ -27,25 +27,21 @@ data class OfficialShortcut(
 )
 
 object Zee5Catalog {
-    // Exact official episode URL requested by the user
-    const val DEFAULT_START_URL =
-        "https://www.zee5.com/tv-shows/details/jagadhatri/0-6-4z5414712/jagadhatri-december-10-2026/0-1-6z51119864"
-
+    // Default landing page: official Jagadhatri serial page on ZEE5
     const val JAGADHATRI_SERIES_URL =
         "https://www.zee5.com/tv-shows/details/jagadhatri/0-6-4z5414712"
+
+    const val DEFAULT_START_URL = JAGADHATRI_SERIES_URL
+
+    const val DEFAULT_START_TITLE = "Jagadhatri"
 
     const val TELUGU_TV_SHOWS_HUB_URL = "https://www.zee5.com/tv-shows/telugu"
     const val TELUGU_REGIONAL_PORTAL_URL = "https://www.zee5.com/te/tv-shows"
 
     val quickHubShortcuts: List<OfficialShortcut> = listOf(
         OfficialShortcut(
-            id = "jagadhatri_ep",
-            label = "Jagadhatri Dec 10",
-            url = DEFAULT_START_URL
-        ),
-        OfficialShortcut(
             id = "jagadhatri_all",
-            label = "Jagadhatri Episodes",
+            label = "Jagadhatri Page",
             url = JAGADHATRI_SERIES_URL
         ),
         OfficialShortcut(

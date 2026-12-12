@@ -121,16 +121,16 @@ fun SerialsHubScreen(
             // Featured Jagadhatri Hero Banner
             item(key = "featured_jagadhatri_hero") {
                 FeaturedJagadhatriCard(
-                    onPlayDec10Episode = {
-                        onOpenOfficialUrl(
-                            Zee5Catalog.DEFAULT_START_URL,
-                            "Jagadhatri — December 10, 2026"
-                        )
-                    },
-                    onOpenAllEpisodes = {
+                    onOpenJagadhatriPage = {
                         onOpenOfficialUrl(
                             Zee5Catalog.JAGADHATRI_SERIES_URL,
-                            "Jagadhatri — All Episodes"
+                            Zee5Catalog.DEFAULT_START_TITLE
+                        )
+                    },
+                    onOpenTeluguHub = {
+                        onOpenOfficialUrl(
+                            Zee5Catalog.TELUGU_TV_SHOWS_HUB_URL,
+                            "Telugu TV Serials"
                         )
                     }
                 )
@@ -312,8 +312,8 @@ fun SerialsHubScreen(
 
 @Composable
 private fun FeaturedJagadhatriCard(
-    onPlayDec10Episode: () -> Unit,
-    onOpenAllEpisodes: () -> Unit
+    onOpenJagadhatriPage: () -> Unit,
+    onOpenTeluguHub: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -370,14 +370,14 @@ private fun FeaturedJagadhatriCard(
                         color = Color.White
                     )
                     Text(
-                        text = "జగద్ధాత్రి • Dec 10, 2026 & Full Episodes",
+                        text = "జగద్ధాత్రి • Official Show Page & Full Episodes",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.85f)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = onPlayDec10Episode,
+                            onClick = onOpenJagadhatriPage,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -391,11 +391,11 @@ private fun FeaturedJagadhatriCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Watch Episode")
+                            Text("Open Jagadhatri")
                         }
 
                         OutlinedButton(
-                            onClick = onOpenAllEpisodes,
+                            onClick = onOpenTeluguHub,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -407,7 +407,7 @@ private fun FeaturedJagadhatriCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("All Episodes")
+                            Text("Telugu Serials")
                         }
                     }
                 }

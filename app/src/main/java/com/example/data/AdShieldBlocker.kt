@@ -285,7 +285,12 @@ object AdShieldBlocker {
         "gwapi",
         "catalogapi",
         "useraction",
-        "b2bapi"
+        "b2bapi",
+        "entitlement",
+        "playback",
+        "subscription",
+        "authtoken",
+        "session"
     )
 
     private fun hostMatchesSet(host: String, domains: Set<String>): Boolean {
@@ -441,7 +446,7 @@ object AdShieldBlocker {
                             var buttons = document.querySelectorAll('button, [role="button"], [class*="skip"]');
                             for (var i = 0; i < buttons.length; i++) {
                                 var txt = (buttons[i].innerText || buttons[i].getAttribute('aria-label') || '').trim().toLowerCase();
-                                if (txt === 'skip ad' || txt === 'skip ads' || txt === 'skip' || txt.indexOf('skip ad') === 0) {
+                                if (txt === 'skip ad' || txt === 'skip ads' || txt.indexOf('skip ad') === 0) {
                                     buttons[i].click();
                                 }
                             }

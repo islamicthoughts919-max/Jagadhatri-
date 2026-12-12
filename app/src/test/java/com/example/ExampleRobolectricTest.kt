@@ -32,8 +32,17 @@ class ExampleRobolectricTest {
     assertFalse(Zee5UrlGuard.isAllowedWebViewNavigation("javascript:alert(1)"))
     assertFalse(Zee5UrlGuard.isAllowedWebViewNavigation("https://evil.example.com/zee5.com"))
 
-    val episode = Zee5UrlGuard.classifyExtractedLink(
+    val showPage = Zee5UrlGuard.classifyExtractedLink(
       Zee5Catalog.DEFAULT_START_URL,
+      "Jagadhatri"
+    )
+    assertNotNull(showPage)
+    assertEquals(ExtractedItemType.SERIAL, showPage?.type)
+
+    val sampleEpisodeUrl =
+      "https://www.zee5.com/tv-shows/details/jagadhatri/0-6-4z5414712/jagadhatri-december-10-2026/0-1-6z51119864"
+    val episode = Zee5UrlGuard.classifyExtractedLink(
+      sampleEpisodeUrl,
       "Jagadhatri - December 10, 2026 Full Episode"
     )
     assertNotNull(episode)
@@ -52,7 +61,7 @@ class ExampleRobolectricTest {
     )
     assertEquals(
       Zee5Catalog.JAGADHATRI_SERIES_URL,
-      Zee5UrlGuard.extractParentSeriesUrl(Zee5Catalog.DEFAULT_START_URL)
+      Zee5UrlGuard.extractParentSeriesUrl(sampleEpisodeUrl)
     )
   }
 
