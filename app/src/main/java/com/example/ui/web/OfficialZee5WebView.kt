@@ -1,0 +1,374 @@
+package com.example.ui.web
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.R
+import com.example.data.AdShieldBlocker
+import com.example.data.BlockedRequestEvent
+import com.example.data.ExtractedZee5Link
+import com.example.data.ShieldLevel
+import com.example.data.Zee5UrlGuard
+import com.example.ui.WebViewCommand
+import kotlinx.coroutines.flow.SharedFlow
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun OfficialZee5WebViewContainer(
+    initialUrl: String,
+    teluguFilterEnabled: Boolean,
+    shieldsEnabled: Boolean,
+    shieldLevel: ShieldLevel,
+    cosmeticBlockingEnabled: Boolean,
+    commands: SharedFlow<WebViewCommand>,
+    onPageStarted: (String) -> Unit,
+    onProgressChanged: (Int) -> Unit,
+    onNavigationUpdated: (url: String, title: String?, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+    onPageError: (String) -> Unit,
+    onLinksExtracted: (List<ExtractedZee5Link>) -> Unit,
+    onRequestBlocked: (BlockedRequestEvent) -> Unit,
+    onBlockedExternalUrl: (String) -> Unit,
+    onFullscreenChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    val latestTeluguFilter by rememberUpdatedState(teluguFilterEnabled)
+    val latestCosmeticBlocking by rememberUpdatedState(cosmeticBlockingEnabled)
+    val latestOnPageStarted by rememberUpdatedState(onPageStarted)
+    val latestOnProgressChanged by rememberUpdatedState(onProgressChanged)
+    val latestOnNavigationUpdated by rememberUpdatedState(onNavigationUpdated)
+    val latestOnPageError by rememberUpdatedState(onPageError)
+    val latestOnLinksExtracted by rememberUpdatedState(onLinksExtracted)
+    val latestOnRequestBlocked by rememberUpdatedState(onRequestBlocked)
+    val latestOnBlocked by rememberUpdatedState(onBlockedExternalUrl)
+    val latestOnFullscreenChanged by rememberUpdatedState(onFullscreenChanged)
+
+    // Thread-safe atomic refs read on WebView IO thread inside shouldInterceptRequest
+    val atomicShieldsEnabled = remember { AtomicBoolean(shieldsEnabled) }
+    val atomicShieldLevel = remember { AtomicReference(shieldLevel) }
+    SideEffect {
+        atomicShieldsEnabled.set(shieldsEnabled)
+        atomicShieldLevel.set(shieldLevel)
+    }
+
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+
+    val webView = remember {
+        WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(android.graphics.Color.parseColor("#0E0B14"))
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                builtInZoomControls = false
+                displayZoomControls = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                allowFileAccess = false
+                allowContentAccess = false
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+            }
+
+            val currentWebView = this
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(currentWebView, true)
+            }
+        }
+    }
+
+    val triggerReadOnlyScan = remember(webView) {
+        {
+            webView.evaluateJavascript(Zee5EpisodeExtractor.READ_ONLY_SCAN_JS) { result ->
+                val links = Zee5EpisodeExtractor.parseExtractedJson(result)
+                if (links.isNotEmpty()) {
+                    latestOnLinksExtracted(links)
+                }
+            }
+        }
+    }
+
+    val delayedScanRunnable = remember(triggerReadOnlyScan) {
+        Runnable { triggerReadOnlyScan() }
+    }
+
+    DisposableEffect(webView) {
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                latestOnProgressChanged(newProgress)
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                val url = view?.url ?: return
+                latestOnNavigationUpdated(url, title, view.canGoBack(), view.canGoForward())
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (customFullscreenView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                customFullscreenView = view
+                customViewCallback = callback
+                latestOnFullscreenChanged(true)
+            }
+
+            override fun onHideCustomView() {
+                customFullscreenView = null
+                customViewCallback?.onCustomViewHidden()
+                customViewCallback = null
+                latestOnFullscreenChanged(false)
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                val origin: Uri? = request.origin
+                val protectedMediaOnly = request.resources.filter {
+                    it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                }
+                if (protectedMediaOnly.isNotEmpty() &&
+                    Zee5UrlGuard.isAllowedProtectedMediaOrigin(origin)
+                ) {
+                    request.grant(protectedMediaOnly.toTypedArray())
+                } else {
+                    request.deny()
+                }
+            }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val url = request?.url?.toString()
+                val decision = AdShieldBlocker.evaluateRequest(
+                    urlString = url,
+                    isMainFrame = request?.isForMainFrame == true,
+                    shieldsEnabled = atomicShieldsEnabled.get(),
+                    level = atomicShieldLevel.get()
+                )
+                if (decision.blocked && decision.category != null) {
+                    val event = BlockedRequestEvent(
+                        host = decision.host,
+                        category = decision.category
+                    )
+                    mainHandler.post { latestOnRequestBlocked(event) }
+                    return AdShieldBlocker.createEmptyBlockedResponse(url)
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val targetUrl = request?.url?.toString() ?: return true
+                if (!Zee5UrlGuard.isAllowedWebViewNavigation(targetUrl)) {
+                    latestOnBlocked("Kept inside official ZEE5")
+                    return true
+                }
+                val routedUrl = Zee5UrlGuard.applyTeluguRouteFilter(targetUrl, latestTeluguFilter)
+                if (routedUrl != targetUrl && view != null) {
+                    view.loadUrl(routedUrl)
+                    return true
+                }
+                return false
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (url != null) {
+                    latestOnPageStarted(url)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (view != null && url != null) {
+                    latestOnNavigationUpdated(url, view.title, view.canGoBack(), view.canGoForward())
+                    if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
+                        view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
+                    }
+                    triggerReadOnlyScan()
+                    // Re-scan once SPA episode rails finish hydrating
+                    mainHandler.removeCallbacks(delayedScanRunnable)
+                    mainHandler.postDelayed(delayedScanRunnable, 1_800L)
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (view != null && url != null) {
+                    latestOnNavigationUpdated(url, view.title, view.canGoBack(), view.canGoForward())
+                    mainHandler.removeCallbacks(delayedScanRunnable)
+                    mainHandler.postDelayed(delayedScanRunnable, 1_200L)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    val desc = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                        ?: "Could not reach official ZEE5. Check your connection and retry."
+                    latestOnPageError(desc)
+                }
+            }
+        }
+
+        if (webView.url == null) {
+            webView.loadUrl(initialUrl)
+        }
+
+        onDispose {
+            mainHandler.removeCallbacks(delayedScanRunnable)
+            customViewCallback?.onCustomViewHidden()
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+
+    LaunchedEffect(commands, webView) {
+        commands.collect { command ->
+            when (command) {
+                is WebViewCommand.LoadUrl -> {
+                    if (Zee5UrlGuard.isAllowedWebViewNavigation(command.url)) {
+                        webView.loadUrl(command.url)
+                    }
+                }
+                WebViewCommand.GoBack -> {
+                    if (customFullscreenView != null) {
+                        customViewCallback?.onCustomViewHidden()
+                        customFullscreenView = null
+                        customViewCallback = null
+                        latestOnFullscreenChanged(false)
+                    } else if (webView.canGoBack()) {
+                        webView.goBack()
+                    }
+                }
+                WebViewCommand.GoForward -> {
+                    if (webView.canGoForward()) {
+                        webView.goForward()
+                    }
+                }
+                WebViewCommand.Reload -> {
+                    webView.reload()
+                }
+                WebViewCommand.ScanEpisodes -> {
+                    triggerReadOnlyScan()
+                }
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { webView },
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("official_zee5_webview")
+        )
+
+        val fullscreenView = customFullscreenView
+        if (fullscreenView != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            (fullscreenView.parent as? ViewGroup)?.removeView(fullscreenView)
+                            addView(
+                                fullscreenView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                FilledTonalIconButton(
+                    onClick = {
+                        customViewCallback?.onCustomViewHidden()
+                        customFullscreenView = null
+                        customViewCallback = null
+                        latestOnFullscreenChanged(false)
+                    },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .testTag("exit_fullscreen_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FullscreenExit,
+                        contentDescription = stringResource(R.string.cd_exit_fullscreen)
+                    )
+                }
+            }
+        }
+    }
+}

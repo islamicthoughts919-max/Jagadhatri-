@@ -1,0 +1,6 @@
+{
+  "name": "Telugu Serials",
+  "description": "Official web companion for browsing and filtering Telugu TV serials and full episodes on ZEE5, starting with Jagadhatri.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

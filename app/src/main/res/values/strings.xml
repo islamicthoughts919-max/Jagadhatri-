@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Telugu Serials</string>
+    <string name="nav_watch">Watch</string>
+    <string name="nav_serials">Serials</string>
+    <string name="nav_saved">Saved</string>
+    <string name="official_source_badge">Official ZEE5</string>
+    <string name="episodes_filter_button">Episodes</string>
+    <string name="filter_telugu_active">Telugu Filter On</string>
+    <string name="filter_telugu_off">All ZEE5</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_forward">Go forward</string>
+    <string name="cd_refresh">Reload page</string>
+    <string name="cd_bookmark">Save current episode</string>
+    <string name="cd_bookmarked">Saved episode</string>
+    <string name="cd_open_external">Open in browser</string>
+    <string name="cd_episodes_sheet">Open episode filter list</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_delete_bookmark">Remove saved item</string>
+    <string name="cd_exit_fullscreen">Exit fullscreen video</string>
+    <string name="search_serials_hint">Search Telugu serials or episode dates…</string>
+    <string name="official_notice_title">Official Content Only</string>
+    <string name="official_notice_body">All video streams, sign-in sessions, and episodes load directly from official zee5.com without modifying or rehosting any content.</string>
+    <string name="cd_shields_button">Open Brave-style Ad &amp; Tracker Shields</string>
+    <string name="shields_title">Shields</string>
+</resources>
