@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BlockedRequestEvent
+import com.example.data.DetectedVideoStream
 import com.example.data.ExtractedItemType
 import com.example.data.ExtractedZee5Link
 import com.example.data.OfficialSerialEntry
@@ -48,6 +49,7 @@ sealed interface WebViewCommand {
     data object RequestVideoFullscreen : WebViewCommand
     data class ScrollPage(val deltaY: Int) : WebViewCommand
     data object ClearSiteDataAndReload : WebViewCommand
+    data object ScanVideoStream : WebViewCommand
 }
 
 data class MainUiState(
@@ -69,6 +71,8 @@ data class MainUiState(
     val episodeSearchQuery: String = "",
     val isEpisodesSheetOpen: Boolean = false,
     val isShieldsSheetOpen: Boolean = false,
+    val isQuickActionsSheetOpen: Boolean = false,
+    val detectedStreams: List<DetectedVideoStream> = emptyList(),
     val pageBlockedCount: Int = 0,
     val totalBlockedCount: Int = 0,
     val recentBlockedEvents: List<BlockedRequestEvent> = emptyList(),
@@ -100,6 +104,8 @@ private data class InternalUiState(
     val episodeSearchQuery: String = "",
     val isEpisodesSheetOpen: Boolean = false,
     val isShieldsSheetOpen: Boolean = false,
+    val isQuickActionsSheetOpen: Boolean = false,
+    val detectedStreams: List<DetectedVideoStream> = emptyList(),
     val pageBlockedCount: Int = 0,
     val totalBlockedCount: Int = 0,
     val recentBlockedEvents: List<BlockedRequestEvent> = emptyList(),
@@ -166,6 +172,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             episodeSearchQuery = internal.episodeSearchQuery,
             isEpisodesSheetOpen = internal.isEpisodesSheetOpen,
             isShieldsSheetOpen = internal.isShieldsSheetOpen,
+            isQuickActionsSheetOpen = internal.isQuickActionsSheetOpen,
+            detectedStreams = internal.detectedStreams,
             pageBlockedCount = internal.pageBlockedCount,
             totalBlockedCount = internal.totalBlockedCount,
             recentBlockedEvents = internal.recentBlockedEvents,
@@ -250,7 +258,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openEpisodesSheet() {
-        internalState.update { it.copy(isEpisodesSheetOpen = true, isShieldsSheetOpen = false) }
+        internalState.update {
+            it.copy(
+                isEpisodesSheetOpen = true,
+                isShieldsSheetOpen = false,
+                isQuickActionsSheetOpen = false
+            )
+        }
         _webCommands.tryEmit(WebViewCommand.ScanEpisodes)
     }
 
@@ -259,11 +273,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openShieldsSheet() {
-        internalState.update { it.copy(isShieldsSheetOpen = true, isEpisodesSheetOpen = false) }
+        internalState.update {
+            it.copy(
+                isShieldsSheetOpen = true,
+                isEpisodesSheetOpen = false,
+                isQuickActionsSheetOpen = false
+            )
+        }
     }
 
     fun closeShieldsSheet() {
         internalState.update { it.copy(isShieldsSheetOpen = false) }
+    }
+
+    fun openQuickActionsSheet() {
+        internalState.update {
+            it.copy(
+                isQuickActionsSheetOpen = true,
+                isEpisodesSheetOpen = false,
+                isShieldsSheetOpen = false
+            )
+        }
+        _webCommands.tryEmit(WebViewCommand.ScanVideoStream)
+    }
+
+    fun closeQuickActionsSheet() {
+        internalState.update { it.copy(isQuickActionsSheetOpen = false) }
+    }
+
+    fun scanVideoStream() {
+        _webCommands.tryEmit(WebViewCommand.ScanVideoStream)
+    }
+
+    fun onStreamDetected(stream: DetectedVideoStream) {
+        internalState.update { current ->
+            if (current.detectedStreams.any { it.url == stream.url }) {
+                current
+            } else {
+                current.copy(detectedStreams = (listOf(stream) + current.detectedStreams).take(8))
+            }
+        }
     }
 
     fun setShieldsEnabled(enabled: Boolean) {
@@ -392,7 +441,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = true,
                 pageError = null,
                 pageBlockedCount = 0,
-                recentBlockedEvents = emptyList()
+                recentBlockedEvents = emptyList(),
+                detectedStreams = emptyList()
             )
         }
     }

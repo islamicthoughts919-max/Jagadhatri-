@@ -37,9 +37,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -48,11 +46,11 @@ import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -86,9 +84,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.ExternalPlayerLauncher
 import com.example.data.Zee5Catalog
 import com.example.data.Zee5UrlGuard
 import com.example.ui.components.EpisodeFilterSheet
+import com.example.ui.components.QuickActionsSheet
 import com.example.ui.components.ShieldsControlSheet
 import com.example.ui.screens.SavedAndFilterScreen
 import com.example.ui.screens.SerialsHubScreen
@@ -171,14 +171,9 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 state = state,
                                 isTv = isTv,
                                 onBack = viewModel::goBackInWebView,
-                                onReload = viewModel::reloadWebView,
                                 onOpenShieldsSheet = viewModel::openShieldsSheet,
                                 onOpenEpisodesSheet = viewModel::openEpisodesSheet,
-                                onToggleBookmark = viewModel::toggleCurrentBookmark,
-                                onOpenExternal = { openSafeExternalUrl(context, state.currentUrl) },
-                                onToggleTeluguFilter = viewModel::toggleTeluguFilter,
-                                onToggleDesktopMode = viewModel::toggleDesktopMode,
-                                onQuickOpenUrl = viewModel::openOfficialUrl,
+                                onOpenQuickActions = viewModel::openQuickActionsSheet,
                                 onTvPlayPause = viewModel::toggleVideoPlayPause,
                                 onTvSeek = viewModel::seekVideoBy,
                                 onTvFullscreen = viewModel::requestVideoFullscreen,
@@ -201,6 +196,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 onPageError = viewModel::onWebPageError,
                                 onLinksExtracted = viewModel::onExtractedLinksUpdated,
                                 onRequestBlocked = viewModel::onRequestBlocked,
+                                onStreamDetected = viewModel::onStreamDetected,
                                 onBlockedExternalUrl = viewModel::showStatusBanner,
                                 onDrmUnavailable = viewModel::onDrmUnavailable,
                                 onFullscreenChanged = { isVideoFullscreen = it }
@@ -362,6 +358,38 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             onDismiss = viewModel::closeShieldsSheet
         )
     }
+
+    if (state.isQuickActionsSheetOpen) {
+        QuickActionsSheet(
+            pageTitle = state.pageTitle,
+            isBookmarked = state.isCurrentBookmarked,
+            desktopModeEnabled = state.prefs.desktopModeEnabled,
+            teluguFilterEnabled = state.prefs.teluguFilterEnabled,
+            detectedStreams = state.detectedStreams,
+            onLaunchExternalPlayer = { stream ->
+                val opened = ExternalPlayerLauncher.launchExternalPlayer(
+                    context = context,
+                    stream = stream,
+                    episodeTitle = state.pageTitle
+                )
+                if (!opened) {
+                    viewModel.showStatusBanner("Install VLC, MX Player, or Nova Video Player to open streams externally")
+                }
+            },
+            onCopyStreamUrl = { url ->
+                ExternalPlayerLauncher.copyStreamUrl(context, url)
+                viewModel.showStatusBanner("Stream URL copied")
+            },
+            onRescanVideoStream = viewModel::scanVideoStream,
+            onOpenExternalBrowser = { openSafeExternalUrl(context, state.currentUrl) },
+            onToggleBookmark = viewModel::toggleCurrentBookmark,
+            onReloadPage = viewModel::reloadWebView,
+            onToggleDesktopMode = viewModel::setDesktopModeEnabled,
+            onToggleTeluguFilter = viewModel::setTeluguFilterEnabled,
+            onQuickOpenUrl = viewModel::openOfficialUrl,
+            onDismiss = viewModel::closeQuickActionsSheet
+        )
+    }
 }
 
 @Composable
@@ -369,75 +397,65 @@ private fun WatchTopChrome(
     state: MainUiState,
     isTv: Boolean,
     onBack: () -> Unit,
-    onReload: () -> Unit,
     onOpenShieldsSheet: () -> Unit,
     onOpenEpisodesSheet: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onOpenExternal: () -> Unit,
-    onToggleTeluguFilter: () -> Unit,
-    onToggleDesktopMode: () -> Unit,
-    onQuickOpenUrl: (url: String, title: String?) -> Unit,
+    onOpenQuickActions: () -> Unit,
     onTvPlayPause: () -> Unit,
     onTvSeek: (Int) -> Unit,
     onTvFullscreen: () -> Unit,
     onTvScroll: (Int) -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.statusBarsPadding()) {
+            // Minimal single-row distraction-free cinema bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = onBack,
-                    enabled = state.canGoBack,
-                    modifier = Modifier.testTag("webview_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = if (state.canGoBack) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                        }
-                    )
+                if (state.canGoBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("webview_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
 
-                Column(
+                // Clean Title + subtle live verified indicator dot
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(VerifiedEmerald)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = state.pageTitle,
                         style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Verified,
-                            contentDescription = null,
-                            tint = VerifiedEmerald,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.official_source_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VerifiedEmerald
-                        )
-                    }
                 }
 
-                // Brave-style Shields badge with live blocked count
+                // Brave-style Shields Pill
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (state.prefs.shieldsEnabled) {
@@ -445,14 +463,6 @@ private fun WatchTopChrome(
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (state.prefs.shieldsEnabled) {
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    ),
                     modifier = Modifier
                         .tvFocusRing(RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
@@ -460,7 +470,7 @@ private fun WatchTopChrome(
                         .testTag("open_shields_sheet_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -490,7 +500,7 @@ private fun WatchTopChrome(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Live Episodes Filter button
+                // Clean Episodes Filter Pill
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -501,14 +511,14 @@ private fun WatchTopChrome(
                         .testTag("open_episodes_sheet_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FilterList,
                             contentDescription = stringResource(R.string.cd_episodes_sheet),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         val badgeLabel = if (state.episodeCount > 0) {
@@ -524,113 +534,26 @@ private fun WatchTopChrome(
                     }
                 }
 
+                // Clean Overflow / External Player Menu
                 IconButton(
-                    onClick = onToggleBookmark,
-                    modifier = Modifier.testTag("bookmark_current_button")
+                    onClick = onOpenQuickActions,
+                    modifier = Modifier
+                        .tvFocusRing(CircleShape)
+                        .testTag("open_quick_actions_button")
                 ) {
                     Icon(
-                        imageVector = if (state.isCurrentBookmarked) {
-                            Icons.Rounded.Bookmark
-                        } else {
-                            Icons.Rounded.BookmarkBorder
-                        },
-                        contentDescription = if (state.isCurrentBookmarked) {
-                            stringResource(R.string.cd_bookmarked)
-                        } else {
-                            stringResource(R.string.cd_bookmark)
-                        },
-                        tint = if (state.isCurrentBookmarked) {
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Player and page options",
+                        tint = if (state.detectedStreams.isNotEmpty()) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                 }
-
-                IconButton(
-                    onClick = onReload,
-                    modifier = Modifier.testTag("webview_reload_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenExternal,
-                    modifier = Modifier.testTag("open_external_browser_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = stringResource(R.string.cd_open_external),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
 
-            // Compact Telugu Quick-Filter + Desktop Mode Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                QuickStripChip(
-                    label = if (state.prefs.desktopModeEnabled) {
-                        "${stringResource(R.string.desktop_mode_on)} (Full Ep)"
-                    } else {
-                        stringResource(R.string.desktop_mode_off)
-                    },
-                    highlighted = state.prefs.desktopModeEnabled,
-                    onClick = onToggleDesktopMode,
-                    testTag = "quick_toggle_desktop_mode"
-                )
-
-                QuickStripChip(
-                    label = if (state.prefs.teluguFilterEnabled) {
-                        stringResource(R.string.filter_telugu_active)
-                    } else {
-                        stringResource(R.string.filter_telugu_off)
-                    },
-                    highlighted = state.prefs.teluguFilterEnabled,
-                    onClick = onToggleTeluguFilter,
-                    testTag = "quick_toggle_telugu_filter"
-                )
-
-                QuickStripChip(
-                    label = "Jagadhatri Episodes",
-                    highlighted = false,
-                    onClick = {
-                        onQuickOpenUrl(Zee5Catalog.JAGADHATRI_SERIES_URL, "Jagadhatri — All Episodes")
-                    },
-                    testTag = "quick_jagadhatri_episodes"
-                )
-
-                QuickStripChip(
-                    label = "Telugu Serials",
-                    highlighted = false,
-                    onClick = {
-                        onQuickOpenUrl(Zee5Catalog.TELUGU_TV_SHOWS_HUB_URL, "Telugu TV Serials")
-                    },
-                    testTag = "quick_telugu_serials"
-                )
-
-                QuickStripChip(
-                    label = "తెలుగు Portal",
-                    highlighted = false,
-                    onClick = {
-                        onQuickOpenUrl(Zee5Catalog.TELUGU_REGIONAL_PORTAL_URL, "ZEE5 Telugu TV Shows")
-                    },
-                    testTag = "quick_telugu_portal"
-                )
-            }
-
-            // Dedicated Android TV / Google TV D-Pad Playback & Scroll Bar
+            // Dedicated Android TV / Google TV D-Pad Playback & Scroll Bar (TV devices only)
             if (isTv) {
                 Row(
                     modifier = Modifier
@@ -693,14 +616,14 @@ private fun WatchTopChrome(
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp)
+                        .height(2.dp)
                 )
             } else {
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 )
             }
         }
@@ -742,47 +665,6 @@ private fun TvActionChip(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
-    }
-}
-
-@Composable
-private fun QuickStripChip(
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
-        modifier = Modifier
-            .tvFocusRing(CircleShape)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-        )
     }
 }
 

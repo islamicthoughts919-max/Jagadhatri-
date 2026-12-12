@@ -25,7 +25,7 @@ data class UserFilterPreferences(
     val fullEpisodesOnly: Boolean = true,
     val hideNonTeluguLinks: Boolean = true,
     val shieldsEnabled: Boolean = true,
-    val shieldLevel: ShieldLevel = ShieldLevel.STANDARD,
+    val shieldLevel: ShieldLevel = ShieldLevel.AGGRESSIVE,
     val cosmeticBlockingEnabled: Boolean = true,
     val desktopModeEnabled: Boolean = true,
     val lastWatchedUrl: String = Zee5Catalog.DEFAULT_START_URL,
@@ -69,8 +69,8 @@ class PreferencesRepository(private val context: Context) {
                 .sortedBy { it.title.lowercase() }
 
             val parsedLevel = runCatching {
-                ShieldLevel.valueOf(prefs[Keys.SHIELD_LEVEL] ?: ShieldLevel.STANDARD.name)
-            }.getOrDefault(ShieldLevel.STANDARD)
+                ShieldLevel.valueOf(prefs[Keys.SHIELD_LEVEL] ?: ShieldLevel.AGGRESSIVE.name)
+            }.getOrDefault(ShieldLevel.AGGRESSIVE)
 
             UserFilterPreferences(
                 teluguFilterEnabled = prefs[Keys.TELUGU_FILTER] ?: true,

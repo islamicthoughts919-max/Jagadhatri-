@@ -52,6 +52,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.AdShieldBlocker
 import com.example.data.BlockedRequestEvent
+import com.example.data.DetectedVideoStream
+import com.example.data.ExternalPlayerLauncher
 import com.example.data.ExtractedZee5Link
 import com.example.data.ShieldLevel
 import com.example.data.Zee5UrlGuard
@@ -115,6 +117,7 @@ fun OfficialZee5WebViewContainer(
     onPageError: (String) -> Unit,
     onLinksExtracted: (List<ExtractedZee5Link>) -> Unit,
     onRequestBlocked: (BlockedRequestEvent) -> Unit,
+    onStreamDetected: (DetectedVideoStream) -> Unit,
     onBlockedExternalUrl: (String) -> Unit,
     onDrmUnavailable: () -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
@@ -134,6 +137,7 @@ fun OfficialZee5WebViewContainer(
     val latestOnPageError by rememberUpdatedState(onPageError)
     val latestOnLinksExtracted by rememberUpdatedState(onLinksExtracted)
     val latestOnRequestBlocked by rememberUpdatedState(onRequestBlocked)
+    val latestOnStreamDetected by rememberUpdatedState(onStreamDetected)
     val latestOnBlocked by rememberUpdatedState(onBlockedExternalUrl)
     val latestOnDrmUnavailable by rememberUpdatedState(onDrmUnavailable)
     val latestOnFullscreenChanged by rememberUpdatedState(onFullscreenChanged)
@@ -309,6 +313,10 @@ fun OfficialZee5WebViewContainer(
                     mainHandler.post { latestOnRequestBlocked(event) }
                     return AdShieldBlocker.createEmptyBlockedResponse(url)
                 }
+                val detected = ExternalPlayerLauncher.detectStreamFromUrl(url)
+                if (detected != null) {
+                    mainHandler.post { latestOnStreamDetected(detected) }
+                }
                 return super.shouldInterceptRequest(view, request)
             }
 
@@ -458,6 +466,17 @@ fun OfficialZee5WebViewContainer(
                 is WebViewCommand.ScrollPage -> {
                     val dy = command.deltaY.coerceIn(-1200, 1200)
                     webView.evaluateJavascript("window.scrollBy({top:$dy,behavior:'smooth'});", null)
+                }
+                WebViewCommand.ScanVideoStream -> {
+                    webView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(!v)return '';var src=v.currentSrc||v.src||'';if(!src){var s=v.querySelector('source[src]');if(s)src=s.src||'';}return src;})();"
+                    ) { raw ->
+                        val cleaned = raw?.trim()?.trim('"').orEmpty()
+                        val stream = ExternalPlayerLauncher.detectStreamFromUrl(cleaned)
+                        if (stream != null) {
+                            latestOnStreamDetected(stream)
+                        }
+                    }
                 }
             }
         }
