@@ -2,11 +2,13 @@ package com.example.ui.web
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.media.MediaDrm
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import java.util.UUID
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -68,6 +70,15 @@ object OfficialBrowserUserAgents {
 
     const val MOBILE_CHROME =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+
+    // Standard Widevine DRM UUID (edef8ba9-79d6-4ace-a3c8-27dcd51d21ed)
+    private val WIDEVINE_UUID = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
+
+    fun isWidevineDrmSupported(): Boolean {
+        return runCatching {
+            MediaDrm.isCryptoSchemeSupported(WIDEVINE_UUID)
+        }.getOrDefault(false)
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -87,12 +98,14 @@ fun OfficialZee5WebViewContainer(
     onLinksExtracted: (List<ExtractedZee5Link>) -> Unit,
     onRequestBlocked: (BlockedRequestEvent) -> Unit,
     onBlockedExternalUrl: (String) -> Unit,
+    onDrmUnavailable: () -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val hasWidevineDrm = remember { OfficialBrowserUserAgents.isWidevineDrmSupported() }
 
     val latestTeluguFilter by rememberUpdatedState(teluguFilterEnabled)
     val latestCosmeticBlocking by rememberUpdatedState(cosmeticBlockingEnabled)
@@ -103,6 +116,7 @@ fun OfficialZee5WebViewContainer(
     val latestOnLinksExtracted by rememberUpdatedState(onLinksExtracted)
     val latestOnRequestBlocked by rememberUpdatedState(onRequestBlocked)
     val latestOnBlocked by rememberUpdatedState(onBlockedExternalUrl)
+    val latestOnDrmUnavailable by rememberUpdatedState(onDrmUnavailable)
     val latestOnFullscreenChanged by rememberUpdatedState(onFullscreenChanged)
 
     // Thread-safe atomic refs read on WebView IO thread inside shouldInterceptRequest
@@ -179,7 +193,7 @@ fun OfficialZee5WebViewContainer(
                         null
                     )
                     webView.onPause()
-                    CookieManager.getInstance().flush()
+                    runCatching { CookieManager.getInstance().flush() }
                 }
                 else -> Unit
             }
@@ -240,7 +254,12 @@ fun OfficialZee5WebViewContainer(
                 if (protectedMediaOnly.isNotEmpty() &&
                     Zee5UrlGuard.isAllowedProtectedMediaOrigin(origin)
                 ) {
-                    request.grant(protectedMediaOnly.toTypedArray())
+                    if (hasWidevineDrm) {
+                        request.grant(protectedMediaOnly.toTypedArray())
+                    } else {
+                        request.deny()
+                        mainHandler.post { latestOnDrmUnavailable() }
+                    }
                 } else {
                     request.deny()
                 }
@@ -295,7 +314,7 @@ fun OfficialZee5WebViewContainer(
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (view != null && url != null) {
-                    CookieManager.getInstance().flush()
+                    runCatching { CookieManager.getInstance().flush() }
                     latestOnNavigationUpdated(url, view.title, view.canGoBack(), view.canGoForward())
                     if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
                         view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
@@ -334,8 +353,9 @@ fun OfficialZee5WebViewContainer(
         onDispose {
             mainHandler.removeCallbacks(delayedScanRunnable)
             customViewCallback?.onCustomViewHidden()
-            CookieManager.getInstance().flush()
+            runCatching { CookieManager.getInstance().flush() }
             webView.stopLoading()
+            (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()
         }
     }

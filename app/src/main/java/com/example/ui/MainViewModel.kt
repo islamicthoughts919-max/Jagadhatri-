@@ -59,6 +59,7 @@ data class MainUiState(
     val canGoForward: Boolean = false,
     val pageError: String? = null,
     val statusBanner: String? = null,
+    val showDrmUnavailableNotice: Boolean = false,
     val extractedLinks: List<ExtractedZee5Link> = emptyList(),
     val filteredExtractedLinks: List<ExtractedZee5Link> = emptyList(),
     val episodeCount: Int = 0,
@@ -92,6 +93,7 @@ private data class InternalUiState(
     val canGoForward: Boolean = false,
     val pageError: String? = null,
     val statusBanner: String? = null,
+    val showDrmUnavailableNotice: Boolean = false,
     val extractedLinks: List<ExtractedZee5Link> = emptyList(),
     val episodeFilterMode: EpisodeFilterMode = EpisodeFilterMode.FULL_EPISODES,
     val episodeSearchQuery: String = "",
@@ -154,6 +156,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             canGoForward = internal.canGoForward,
             pageError = internal.pageError,
             statusBanner = internal.statusBanner,
+            showDrmUnavailableNotice = internal.showDrmUnavailableNotice,
             extractedLinks = internal.extractedLinks,
             filteredExtractedLinks = visibleLinks,
             episodeCount = episodesCount,
@@ -437,5 +440,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissStatusBanner() {
         internalState.update { it.copy(statusBanner = null) }
+    }
+
+    fun onDrmUnavailable() {
+        internalState.update { it.copy(showDrmUnavailableNotice = true) }
+    }
+
+    fun dismissDrmNotice() {
+        internalState.update { it.copy(showDrmUnavailableNotice = false) }
     }
 }

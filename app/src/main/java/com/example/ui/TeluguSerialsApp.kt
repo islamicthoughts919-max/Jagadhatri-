@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Forward10
@@ -201,8 +202,56 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 onLinksExtracted = viewModel::onExtractedLinksUpdated,
                                 onRequestBlocked = viewModel::onRequestBlocked,
                                 onBlockedExternalUrl = viewModel::showStatusBanner,
+                                onDrmUnavailable = viewModel::onDrmUnavailable,
                                 onFullscreenChanged = { isVideoFullscreen = it }
                             )
+
+                            // Helpful non-blocking notice on emulators/devices lacking Widevine DRM
+                            if (state.showDrmUnavailableNotice && !isVideoFullscreen) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(12.dp)
+                                        .fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "This device/emulator lacks Widevine DRM. Free streams work here; DRM episodes need a certified phone/TV or Chrome.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        IconButton(
+                                            onClick = { openSafeExternalUrl(context, state.currentUrl) },
+                                            modifier = Modifier.testTag("drm_notice_open_browser")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = stringResource(R.string.cd_open_external),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = viewModel::dismissDrmNotice,
+                                            modifier = Modifier.testTag("drm_notice_dismiss")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Dismiss DRM notice",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             // Graceful offline / network error overlay
                             val errorMsg = state.pageError
