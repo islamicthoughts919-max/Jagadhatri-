@@ -227,6 +227,42 @@ object OfficialBrowserUserAgents {
             }
         })();
     """.trimIndent()
+    /**
+     * In TV Fullscreen Player mode, gently expands and centers the official ZEE5 <video> player
+     * to fill the TV viewport so older viewers see only the episode with zero web-page clutter.
+     */
+    val TV_THEATER_PLAYER_JS: String = """
+        (function() {
+            try {
+                var path = (window.location && window.location.pathname) ? window.location.pathname : '';
+                if (path.indexOf('/0-1-') === -1) return;
+                var styleId = 'telugu-tv-theater-css';
+                if (!document.getElementById(styleId)) {
+                    var style = document.createElement('style');
+                    style.id = styleId;
+                    style.textContent = 'html, body { background: #000 !important; overflow: hidden !important; } header, nav, footer, [class*="header"], [class*="Header"], [class*="footer"], [class*="Footer"] { display: none !important; }';
+                    (document.head || document.documentElement).appendChild(style);
+                }
+                var v = document.querySelector('video');
+                if (v) {
+                    var playerBox = v.closest('[class*="player"], [class*="Player"], [id*="player"]') || v.parentElement;
+                    if (playerBox && playerBox.style) {
+                        playerBox.style.position = 'fixed';
+                        playerBox.style.top = '0';
+                        playerBox.style.left = '0';
+                        playerBox.style.width = '100vw';
+                        playerBox.style.height = '100vh';
+                        playerBox.style.maxHeight = '100vh';
+                        playerBox.style.zIndex = '99999';
+                        playerBox.style.background = '#000';
+                    }
+                    v.style.width = '100%';
+                    v.style.height = '100%';
+                    v.style.objectFit = 'contain';
+                }
+            } catch (e) {}
+        })();
+    """.trimIndent()
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -239,6 +275,8 @@ fun OfficialZee5WebViewContainer(
     shieldsEnabled: Boolean,
     shieldLevel: ShieldLevel,
     cosmeticBlockingEnabled: Boolean,
+    isInteractiveVisible: Boolean = true,
+    tvTheaterMode: Boolean = false,
     commands: SharedFlow<WebViewCommand>,
     onPageStarted: (String) -> Unit,
     onProgressChanged: (Int) -> Unit,
@@ -261,6 +299,7 @@ fun OfficialZee5WebViewContainer(
     val latestDesktopMode by rememberUpdatedState(desktopModeEnabled)
     val latestStreamQuality by rememberUpdatedState(streamQualityMode)
     val latestCosmeticBlocking by rememberUpdatedState(cosmeticBlockingEnabled)
+    val latestTvTheaterMode by rememberUpdatedState(tvTheaterMode)
     val latestOnPageStarted by rememberUpdatedState(onPageStarted)
     val latestOnProgressChanged by rememberUpdatedState(onProgressChanged)
     val latestOnNavigationUpdated by rememberUpdatedState(onNavigationUpdated)
@@ -357,6 +396,20 @@ fun OfficialZee5WebViewContainer(
         )
     }
 
+    // Prevent D-Pad focus from wandering into WebView while native ZEE5-TV menu is displayed on top
+    LaunchedEffect(isInteractiveVisible, tvTheaterMode, webView) {
+        webView.isFocusable = isInteractiveVisible
+        webView.isFocusableInTouchMode = isInteractiveVisible
+        webView.descendantFocusability = if (isInteractiveVisible) {
+            ViewGroup.FOCUS_AFTER_DESCENDANTS
+        } else {
+            ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        if (tvTheaterMode && isInteractiveVisible) {
+            webView.evaluateJavascript(OfficialBrowserUserAgents.TV_THEATER_PLAYER_JS, null)
+        }
+    }
+
     // Pause video playback cleanly when TV/device enters low-power sleep (Android TV guideline)
     DisposableEffect(lifecycleOwner, webView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -418,6 +471,19 @@ fun OfficialZee5WebViewContainer(
                 OfficialBrowserUserAgents.buildDesktopAndStreamModeJs(latestDesktopMode, latestStreamQuality),
                 null
             )
+            if (latestTvTheaterMode) {
+                webView.evaluateJavascript(OfficialBrowserUserAgents.TV_THEATER_PLAYER_JS, null)
+            }
+        }
+    }
+
+    val lateHydrationScanRunnable = remember(triggerReadOnlyScan, triggerStreamScan) {
+        Runnable {
+            triggerReadOnlyScan()
+            triggerStreamScan()
+            if (latestTvTheaterMode) {
+                webView.evaluateJavascript(OfficialBrowserUserAgents.TV_THEATER_PLAYER_JS, null)
+            }
         }
     }
 
@@ -543,10 +609,15 @@ fun OfficialZee5WebViewContainer(
                     if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
                         view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
                     }
+                    if (latestTvTheaterMode) {
+                        view.evaluateJavascript(OfficialBrowserUserAgents.TV_THEATER_PLAYER_JS, null)
+                    }
                     triggerReadOnlyScan()
                     triggerStreamScan()
                     mainHandler.removeCallbacks(delayedScanRunnable)
-                    mainHandler.postDelayed(delayedScanRunnable, 1_800L)
+                    mainHandler.removeCallbacks(lateHydrationScanRunnable)
+                    mainHandler.postDelayed(delayedScanRunnable, 1_500L)
+                    mainHandler.postDelayed(lateHydrationScanRunnable, 3_600L)
                 }
             }
 
@@ -563,8 +634,13 @@ fun OfficialZee5WebViewContainer(
                     if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
                         view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
                     }
+                    if (latestTvTheaterMode) {
+                        view.evaluateJavascript(OfficialBrowserUserAgents.TV_THEATER_PLAYER_JS, null)
+                    }
                     mainHandler.removeCallbacks(delayedScanRunnable)
+                    mainHandler.removeCallbacks(lateHydrationScanRunnable)
                     mainHandler.postDelayed(delayedScanRunnable, 1_200L)
+                    mainHandler.postDelayed(lateHydrationScanRunnable, 3_200L)
                 }
             }
 
@@ -587,6 +663,7 @@ fun OfficialZee5WebViewContainer(
 
         onDispose {
             mainHandler.removeCallbacks(delayedScanRunnable)
+            mainHandler.removeCallbacks(lateHydrationScanRunnable)
             customViewCallback?.onCustomViewHidden()
             runCatching { CookieManager.getInstance().flush() }
             webView.stopLoading()

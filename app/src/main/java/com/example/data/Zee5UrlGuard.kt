@@ -13,7 +13,9 @@ data class ExtractedZee5Link(
     val title: String,
     val url: String,
     val type: ExtractedItemType,
-    val badgeText: String
+    val badgeText: String,
+    val thumbnailUrl: String? = null,
+    val subtitle: String = ""
 )
 
 /**
@@ -90,6 +92,23 @@ object Zee5UrlGuard {
         if (origin.scheme?.lowercase() != "https") return false
         val host = origin.host?.lowercase() ?: return false
         return host == "zee5.com" || host.endsWith(".zee5.com")
+    }
+
+    fun isAllowedOfficialImageUrl(rawUrl: String?): Boolean {
+        if (!isSafeHttpsUrl(rawUrl)) return false
+        val host = Uri.parse(rawUrl!!.trim()).host?.lowercase() ?: return false
+        val allowedImageSuffixes = listOf(
+            "zee5.com",
+            "zee5.io",
+            "z5.app",
+            "akamaized.net",
+            "akamaihd.net",
+            "cloudfront.net",
+            "fastly.net"
+        )
+        return allowedImageSuffixes.any { suffix ->
+            host == suffix || host.endsWith(".$suffix")
+        }
     }
 
     /**
@@ -201,7 +220,8 @@ object Zee5UrlGuard {
     fun classifyExtractedLink(
         url: String,
         rawTitle: String,
-        cardMeta: String = ""
+        cardMeta: String = "",
+        rawThumbnailUrl: String? = null
     ): ExtractedZee5Link? {
         if (!isPrimaryZee5Host(url)) return null
         val normalizedUrl = url.trim().substringBefore("#")
@@ -224,6 +244,8 @@ object Zee5UrlGuard {
         if (displayTitle.length < 3) return null
         val lowerTitle = displayTitle.lowercase()
         val lowerMeta = cardMeta.lowercase()
+        val safeThumb = rawThumbnailUrl?.trim()?.takeIf { isAllowedOfficialImageUrl(it) }
+        val episodeSubtitle = extractReadableSubtitle(cardMeta, normalizedUrl)
 
         // Detect promos, teasers, clips, recaps, previews, and sub-3-minute promo durations
         val shortPromoDuration = Regex("\\b(0?[0-2]\\s*m(in)?|0?[1-5]\\d\\s*s(ec)?|0[0-2]:[0-5]\\d)\\b")
@@ -250,7 +272,9 @@ object Zee5UrlGuard {
                 title = displayTitle,
                 url = normalizedUrl,
                 type = ExtractedItemType.PROMO_OR_CLIP,
-                badgeText = "Clip / Promo"
+                badgeText = "Clip / Promo",
+                thumbnailUrl = safeThumb,
+                subtitle = episodeSubtitle
             )
             hasEpisodeId || (detailsIdx >= 0 && segments.size >= detailsIdx + 4) || looksLikeEpisodeTitle -> {
                 val isBeforeTvOrPremium = lowerMeta.contains("before tv") ||
@@ -261,7 +285,9 @@ object Zee5UrlGuard {
                     title = displayTitle,
                     url = normalizedUrl,
                     type = ExtractedItemType.EPISODE,
-                    badgeText = if (isBeforeTvOrPremium) "Before TV / Premium" else "Full Episode"
+                    badgeText = if (isBeforeTvOrPremium) "Before TV / Premium" else "Full Episode",
+                    thumbnailUrl = safeThumb,
+                    subtitle = episodeSubtitle
                 )
             }
             hasShowId || (detailsIdx >= 0 && segments.size == detailsIdx + 3) -> {
@@ -269,10 +295,45 @@ object Zee5UrlGuard {
                     title = displayTitle,
                     url = normalizedUrl,
                     type = ExtractedItemType.SERIAL,
-                    badgeText = "Telugu Serial"
+                    badgeText = "Telugu Serial",
+                    thumbnailUrl = safeThumb,
+                    subtitle = episodeSubtitle
                 )
             }
             else -> null
         }
+    }
+
+    private fun extractReadableSubtitle(cardMeta: String, url: String): String {
+        val parts = mutableListOf<String>()
+        val epMatch = Regex("\\b(E\\d+|Ep\\.?\\s*\\d+|Episode\\s*\\d+)\\b", RegexOption.IGNORE_CASE)
+            .find(cardMeta)
+        if (epMatch != null) parts.add(epMatch.value.trim())
+
+        val dateMatch = Regex(
+            "\\b(\\d{1,2}\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(\\s+\\d{4})?|" +
+                "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{1,2}(,?\\s*\\d{4})?)\\b",
+            RegexOption.IGNORE_CASE
+        ).find(cardMeta)
+        if (dateMatch != null) parts.add(dateMatch.value.trim())
+
+        val durationMatch = Regex("\\b(\\d{1,2}\\s*m(in)?|\\d{1,2}:\\d{2})\\b", RegexOption.IGNORE_CASE)
+            .find(cardMeta)
+        if (durationMatch != null) parts.add(durationMatch.value.trim())
+
+        if (parts.isNotEmpty()) {
+            return parts.distinct().take(3).joinToString(" • ")
+        }
+
+        // Fallback: extract readable date from ZEE5 episode slug if present
+        val slugDate = Regex("(january|february|march|april|may|june|july|august|september|october|november|december)-(\\d{1,2})-(\\d{4})", RegexOption.IGNORE_CASE)
+            .find(url)
+        if (slugDate != null) {
+            val month = slugDate.groupValues[1].replaceFirstChar { it.uppercase() }
+            val day = slugDate.groupValues[2]
+            val year = slugDate.groupValues[3]
+            return "$month $day, $year"
+        }
+        return ""
     }
 }

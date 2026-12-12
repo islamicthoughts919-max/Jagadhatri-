@@ -70,6 +70,7 @@ fun QuickActionsSheet(
     isBookmarked: Boolean,
     desktopModeEnabled: Boolean,
     teluguFilterEnabled: Boolean,
+    easyTvModeEnabled: Boolean,
     preferredPlayer: PreferredVideoPlayer,
     streamQualityMode: StreamQualityMode,
     detectedStreams: List<DetectedVideoStream>,
@@ -84,6 +85,7 @@ fun QuickActionsSheet(
     onReloadPage: () -> Unit,
     onToggleDesktopMode: (Boolean) -> Unit,
     onToggleTeluguFilter: (Boolean) -> Unit,
+    onToggleEasyTvMode: (Boolean) -> Unit,
     onQuickOpenUrl: (url: String, title: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -469,6 +471,17 @@ fun QuickActionsSheet(
                 checked = teluguFilterEnabled,
                 onCheckedChange = onToggleTeluguFilter,
                 testTag = "sheet_telugu_filter_switch"
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            SheetSwitchRow(
+                title = "Easy TV Cinema View",
+                subtitle = "ZEE5-TV-style large episode cards & simple remote controls",
+                checked = easyTvModeEnabled,
+                onCheckedChange = {
+                    onToggleEasyTvMode(it)
+                    onDismiss()
+                },
+                testTag = "sheet_easy_tv_mode_switch"
             )
 
             Spacer(modifier = Modifier.height(12.dp))

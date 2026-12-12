@@ -34,6 +34,19 @@ enum class AppDestination {
     SAVED
 }
 
+enum class TvDestination {
+    HOME,
+    SERIALS,
+    SAVED,
+    SETTINGS
+}
+
+enum class TvScreenMode {
+    BROWSE_NATIVE,
+    FULLSCREEN_PLAYER,
+    FULL_WEB_MODE
+}
+
 enum class EpisodeFilterMode(val label: String) {
     FULL_EPISODES("Full Episodes"),
     SERIALS("Telugu Serials"),
@@ -64,6 +77,11 @@ data class AutoExternalLaunchEvent(
 
 data class MainUiState(
     val selectedTab: AppDestination = AppDestination.WATCH,
+    val tvDestination: TvDestination = TvDestination.HOME,
+    val tvScreenMode: TvScreenMode = TvScreenMode.BROWSE_NATIVE,
+    val selectedTvSerial: OfficialSerialEntry = Zee5Catalog.officialTeluguSerials.first(),
+    val tvShowEpisodes: List<ExtractedZee5Link> = emptyList(),
+    val currentPlayingEpisodeIndex: Int = -1,
     val currentUrl: String = Zee5Catalog.DEFAULT_START_URL,
     val pageTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val loadProgress: Int = 0,
@@ -99,10 +117,26 @@ data class MainUiState(
 
     val bestDetectedStream: DetectedVideoStream?
         get() = ExternalPlayerLauncher.selectPreferredStream(detectedStreams, prefs.streamQualityMode)
+
+    // Prefer the latest free Full Episode over locked Before TV previews for 1-click elder playback
+    val preferredLatestEpisode: ExtractedZee5Link?
+        get() = tvShowEpisodes.firstOrNull { !it.badgeText.contains("Before TV", ignoreCase = true) }
+            ?: tvShowEpisodes.firstOrNull()
+
+    val hasPreviousEpisode: Boolean
+        get() = currentPlayingEpisodeIndex in 1 until tvShowEpisodes.size
+
+    val hasNextEpisode: Boolean
+        get() = currentPlayingEpisodeIndex >= 0 && currentPlayingEpisodeIndex + 1 < tvShowEpisodes.size
 }
 
 private data class InternalUiState(
     val selectedTab: AppDestination = AppDestination.WATCH,
+    val tvDestination: TvDestination = TvDestination.HOME,
+    val tvScreenMode: TvScreenMode = TvScreenMode.BROWSE_NATIVE,
+    val selectedTvSerial: OfficialSerialEntry = Zee5Catalog.officialTeluguSerials.first(),
+    val cachedShowEpisodes: List<ExtractedZee5Link> = emptyList(),
+    val currentPlayingEpisodeIndex: Int = -1,
     val currentUrl: String = Zee5Catalog.DEFAULT_START_URL,
     val pageTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val loadProgress: Int = 0,
@@ -137,7 +171,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoExternalLaunchEvents = MutableSharedFlow<AutoExternalLaunchEvent>(extraBufferCapacity = 4)
     val autoExternalLaunchEvents: SharedFlow<AutoExternalLaunchEvent> = _autoExternalLaunchEvents.asSharedFlow()
 
-    // Tracks the last episode URL that auto-launched an external player to avoid duplicate popups
     private var lastAutoLaunchedPageUrl: String? = null
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -172,8 +205,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (!prefs.hideNonTeluguLinks || !Zee5UrlGuard.isLikelyNonTelugu(it.url, it.title))
         }
 
+        val cleanTvEpisodes = internal.cachedShowEpisodes.filter { link ->
+            link.type == ExtractedItemType.EPISODE &&
+                (!prefs.hideNonTeluguLinks || !Zee5UrlGuard.isLikelyNonTelugu(link.url, link.title))
+        }
+
         MainUiState(
             selectedTab = internal.selectedTab,
+            tvDestination = internal.tvDestination,
+            tvScreenMode = internal.tvScreenMode,
+            selectedTvSerial = internal.selectedTvSerial,
+            tvShowEpisodes = cleanTvEpisodes,
+            currentPlayingEpisodeIndex = internal.currentPlayingEpisodeIndex,
             currentUrl = internal.currentUrl,
             pageTitle = internal.pageTitle,
             loadProgress = internal.loadProgress,
@@ -230,6 +273,128 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             trimmedQuery.isEmpty() || link.title.contains(trimmedQuery, ignoreCase = true)
         }
     }
+
+    // --- ZEE5-TV-Style Navigation & Playback Controls ---
+
+    fun selectTvDestination(destination: TvDestination) {
+        internalState.update {
+            it.copy(
+                tvDestination = destination,
+                tvScreenMode = TvScreenMode.BROWSE_NATIVE
+            )
+        }
+    }
+
+    fun selectTvShow(serial: OfficialSerialEntry) {
+        if (!Zee5UrlGuard.isAllowedWebViewNavigation(serial.url)) return
+        lastAutoLaunchedPageUrl = null
+        internalState.update {
+            it.copy(
+                selectedTvSerial = serial,
+                tvDestination = TvDestination.HOME,
+                tvScreenMode = TvScreenMode.BROWSE_NATIVE,
+                cachedShowEpisodes = emptyList(),
+                currentPlayingEpisodeIndex = -1,
+                currentUrl = serial.url,
+                pageTitle = serial.title,
+                isLoading = true,
+                pageError = null,
+                detectedStreams = emptyList()
+            )
+        }
+        _webCommands.tryEmit(WebViewCommand.LoadUrl(serial.url))
+    }
+
+    fun playTvEpisode(episode: ExtractedZee5Link) {
+        if (!Zee5UrlGuard.isAllowedWebViewNavigation(episode.url)) return
+        val episodes = uiState.value.tvShowEpisodes
+        val idx = episodes.indexOfFirst { it.url == episode.url }
+        lastAutoLaunchedPageUrl = null
+        internalState.update {
+            it.copy(
+                tvScreenMode = TvScreenMode.FULLSCREEN_PLAYER,
+                currentPlayingEpisodeIndex = idx,
+                currentUrl = episode.url,
+                pageTitle = episode.title,
+                isLoading = true,
+                pageError = null,
+                detectedStreams = emptyList(),
+                statusBanner = null
+            )
+        }
+        _webCommands.tryEmit(WebViewCommand.LoadUrl(episode.url))
+    }
+
+    fun playLatestTvEpisode() {
+        val latest = uiState.value.preferredLatestEpisode
+        if (latest != null) {
+            playTvEpisode(latest)
+        } else {
+            openTvFullWebMode()
+        }
+    }
+
+    fun resumeLastWatchedInTv() {
+        val prefs = uiState.value.prefs
+        playTvEpisode(
+            ExtractedZee5Link(
+                title = prefs.lastWatchedTitle,
+                url = prefs.lastWatchedUrl,
+                type = ExtractedItemType.EPISODE,
+                badgeText = "Continue"
+            )
+        )
+    }
+
+    fun playNextTvEpisode() {
+        val snapshot = uiState.value
+        val nextIdx = snapshot.currentPlayingEpisodeIndex + 1
+        if (nextIdx in snapshot.tvShowEpisodes.indices) {
+            playTvEpisode(snapshot.tvShowEpisodes[nextIdx])
+            showStatusBanner("Playing next episode")
+        }
+    }
+
+    fun playPreviousTvEpisode() {
+        val snapshot = uiState.value
+        val prevIdx = snapshot.currentPlayingEpisodeIndex - 1
+        if (prevIdx in snapshot.tvShowEpisodes.indices) {
+            playTvEpisode(snapshot.tvShowEpisodes[prevIdx])
+            showStatusBanner("Playing previous episode")
+        }
+    }
+
+    fun exitTvPlayerToBrowse() {
+        _webCommands.tryEmit(WebViewCommand.PauseInAppVideo)
+        internalState.update {
+            it.copy(
+                tvScreenMode = TvScreenMode.BROWSE_NATIVE,
+                pageError = null
+            )
+        }
+    }
+
+    fun openTvFullWebMode() {
+        internalState.update {
+            it.copy(
+                tvScreenMode = TvScreenMode.FULL_WEB_MODE,
+                pageError = null
+            )
+        }
+    }
+
+    fun refreshTvShowEpisodes() {
+        val showUrl = internalState.value.selectedTvSerial.url
+        internalState.update { it.copy(isLoading = true, pageError = null) }
+        _webCommands.tryEmit(WebViewCommand.LoadUrl(showUrl))
+    }
+
+    fun setEasyTvModeOnPhone(enabled: Boolean) {
+        viewModelScope.launch { repository.setEasyTvModeOnPhone(enabled) }
+        showStatusBanner(if (enabled) "Switched to Easy TV Cinema View" else "Switched to Standard Phone View")
+    }
+
+    // --- Standard Phone / Shared Controls ---
 
     fun selectTab(destination: AppDestination) {
         internalState.update { it.copy(selectedTab = destination) }
@@ -338,7 +503,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 current
             } else {
                 added = true
-                // Keep Adaptive Master manifests (Auto mode) ranked at the top
                 val merged = (listOf(stream) + current.detectedStreams)
                     .sortedByDescending { it.isAdaptiveMaster }
                     .take(8)
@@ -346,8 +510,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // If user selected an external player (e.g. VLC, MX Player, Nova) as their preferred player,
-        // automatically pause the in-app player and hand off the stream once on episode pages!
         val snapshot = uiState.value
         val preferred = snapshot.prefs.preferredPlayer
         val isEpisodePage = snapshot.currentUrl.contains("/0-1-")
@@ -572,7 +734,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onExtractedLinksUpdated(links: List<ExtractedZee5Link>) {
-        internalState.update { it.copy(extractedLinks = links) }
+        val episodeLinks = links.filter { it.type == ExtractedItemType.EPISODE }
+        internalState.update { current ->
+            val updatedCached = if (episodeLinks.isNotEmpty()) {
+                episodeLinks
+            } else {
+                current.cachedShowEpisodes
+            }
+            val updatedPlayingIdx = if (current.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER) {
+                updatedCached.indexOfFirst { it.url == current.currentUrl }
+            } else {
+                current.currentPlayingEpisodeIndex
+            }
+            current.copy(
+                extractedLinks = links,
+                cachedShowEpisodes = updatedCached,
+                currentPlayingEpisodeIndex = updatedPlayingIdx
+            )
+        }
     }
 
     fun showStatusBanner(message: String) {

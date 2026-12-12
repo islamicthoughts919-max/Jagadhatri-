@@ -30,6 +30,7 @@ data class UserFilterPreferences(
     val desktopModeEnabled: Boolean = true,
     val preferredPlayer: PreferredVideoPlayer = PreferredVideoPlayer.BUILT_IN,
     val streamQualityMode: StreamQualityMode = StreamQualityMode.AUTO,
+    val easyTvModeOnPhone: Boolean = false,
     val lastWatchedUrl: String = Zee5Catalog.DEFAULT_START_URL,
     val lastWatchedTitle: String = Zee5Catalog.DEFAULT_START_TITLE,
     val bookmarks: List<SavedBookmark> = emptyList()
@@ -47,6 +48,7 @@ class PreferencesRepository(private val context: Context) {
         val DESKTOP_MODE = booleanPreferencesKey("desktop_mode_enabled")
         val PREFERRED_PLAYER = stringPreferencesKey("preferred_video_player")
         val STREAM_QUALITY_MODE = stringPreferencesKey("stream_quality_mode")
+        val EASY_TV_MODE_PHONE = booleanPreferencesKey("easy_tv_mode_phone")
         val LAST_URL = stringPreferencesKey("last_watched_url")
         val LAST_TITLE = stringPreferencesKey("last_watched_title")
         val BOOKMARKS = stringSetPreferencesKey("saved_bookmarks")
@@ -98,6 +100,7 @@ class PreferencesRepository(private val context: Context) {
                 desktopModeEnabled = prefs[Keys.DESKTOP_MODE] ?: true,
                 preferredPlayer = parsedPlayer,
                 streamQualityMode = parsedQuality,
+                easyTvModeOnPhone = prefs[Keys.EASY_TV_MODE_PHONE] ?: false,
                 lastWatchedUrl = safeLastUrl,
                 lastWatchedTitle = prefs[Keys.LAST_TITLE] ?: Zee5Catalog.DEFAULT_START_TITLE,
                 bookmarks = parsedBookmarks
@@ -138,6 +141,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setStreamQualityMode(mode: StreamQualityMode) {
         context.appPreferencesDataStore.edit { it[Keys.STREAM_QUALITY_MODE] = mode.name }
+    }
+
+    suspend fun setEasyTvModeOnPhone(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { it[Keys.EASY_TV_MODE_PHONE] = enabled }
     }
 
     suspend fun saveLastVisited(url: String, title: String) {

@@ -4,13 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,18 +36,12 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -93,6 +84,8 @@ import com.example.ui.components.ShieldsControlSheet
 import com.example.ui.screens.SavedAndFilterScreen
 import com.example.ui.screens.SerialsHubScreen
 import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.tv.TvPlayerOverlay
+import com.example.ui.tv.TvZee5HomeExperience
 import com.example.ui.tv.rememberIsTvDevice
 import com.example.ui.tv.tvFocusRing
 import com.example.ui.web.OfficialZee5WebViewContainer
@@ -103,6 +96,9 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var isVideoFullscreen by remember { mutableStateOf(false) }
+
+    val isHardwareTv = rememberIsTvDevice()
+    val useTvCinemaUi = isHardwareTv || state.prefs.easyTvModeOnPhone
 
     // Auto-dismiss transient status banners
     LaunchedEffect(state.statusBanner) {
@@ -132,29 +128,51 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
         }
     }
 
-    // Intercept hardware Back for fullscreen video, secondary tabs, or WebView history
-    BackHandler(
-        enabled = isVideoFullscreen ||
+    // Intercept hardware Back cleanly for both ZEE5-TV mode and Phone mode
+    val backEnabled = if (useTvCinemaUi) {
+        isVideoFullscreen ||
+            state.tvScreenMode != TvScreenMode.BROWSE_NATIVE ||
+            state.tvDestination != TvDestination.HOME
+    } else {
+        isVideoFullscreen ||
             state.selectedTab != AppDestination.WATCH ||
             state.canGoBack
-    ) {
-        when {
-            isVideoFullscreen -> viewModel.goBackInWebView()
-            state.selectedTab != AppDestination.WATCH -> viewModel.selectTab(AppDestination.WATCH)
-            state.canGoBack -> viewModel.goBackInWebView()
+    }
+
+    BackHandler(enabled = backEnabled) {
+        if (useTvCinemaUi) {
+            when {
+                isVideoFullscreen -> viewModel.goBackInWebView()
+                state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER -> viewModel.exitTvPlayerToBrowse()
+                state.tvScreenMode == TvScreenMode.FULL_WEB_MODE -> viewModel.exitTvPlayerToBrowse()
+                state.tvDestination != TvDestination.HOME -> viewModel.selectTvDestination(TvDestination.HOME)
+            }
+        } else {
+            when {
+                isVideoFullscreen -> viewModel.goBackInWebView()
+                state.selectedTab != AppDestination.WATCH -> viewModel.selectTab(AppDestination.WATCH)
+                state.canGoBack -> viewModel.goBackInWebView()
+            }
         }
     }
 
-    val isTv = rememberIsTvDevice()
+    // Determine whether the mounted official ZEE5 WebView should be interactive in the foreground
+    val webViewInteractive = if (useTvCinemaUi) {
+        state.tvScreenMode != TvScreenMode.BROWSE_NATIVE
+    } else {
+        state.selectedTab == AppDestination.WATCH
+    }
+
+    val webViewTheaterMode = useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = isTv || maxWidth >= 600.dp
+        val usePhoneNavRail = !useTvCinemaUi && maxWidth >= 600.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!useNavigationRail && !isVideoFullscreen) {
+                if (!useTvCinemaUi && !usePhoneNavRail && !isVideoFullscreen) {
                     BottomNavigationBar(
                         selectedTab = state.selectedTab,
                         onSelectTab = viewModel::selectTab
@@ -166,12 +184,8 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(
-                        horizontal = if (isTv && !isVideoFullscreen) 18.dp else 0.dp,
-                        vertical = if (isTv && !isVideoFullscreen) 10.dp else 0.dp
-                    )
             ) {
-                if (useNavigationRail && !isVideoFullscreen) {
+                if (usePhoneNavRail && !isVideoFullscreen) {
                     SideNavigationRail(
                         selectedTab = state.selectedTab,
                         onSelectTab = viewModel::selectTab
@@ -179,25 +193,25 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Keep the official ZEE5 WebView mounted across tab switches so playback never resets
+                    // Single mounted Official ZEE5 WebView instance: powers BOTH TV Cinema Mode & Phone Mode seamlessly
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .zIndex(if (state.selectedTab == AppDestination.WATCH) 2f else 0f)
-                            .alpha(if (state.selectedTab == AppDestination.WATCH) 1f else 0f)
+                            .zIndex(if (webViewInteractive) 2f else 0f)
+                            .alpha(if (useTvCinemaUi || state.selectedTab == AppDestination.WATCH) 1f else 0f)
                     ) {
-                        if (!isVideoFullscreen) {
+                        if (!useTvCinemaUi && !isVideoFullscreen) {
                             WatchTopChrome(
                                 state = state,
-                                isTv = isTv,
                                 onBack = viewModel::goBackInWebView,
                                 onOpenShieldsSheet = viewModel::openShieldsSheet,
                                 onOpenEpisodesSheet = viewModel::openEpisodesSheet,
-                                onOpenQuickActions = viewModel::openQuickActionsSheet,
-                                onTvPlayPause = viewModel::toggleVideoPlayPause,
-                                onTvSeek = viewModel::seekVideoBy,
-                                onTvFullscreen = viewModel::requestVideoFullscreen,
-                                onTvScroll = viewModel::scrollWebPage
+                                onOpenQuickActions = viewModel::openQuickActionsSheet
+                            )
+                        } else if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULL_WEB_MODE && !isVideoFullscreen) {
+                            TvFullWebReturnBar(
+                                title = state.pageTitle,
+                                onReturnToTvHome = viewModel::exitTvPlayerToBrowse
                             )
                         }
 
@@ -210,6 +224,8 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 shieldsEnabled = state.prefs.shieldsEnabled,
                                 shieldLevel = state.prefs.shieldLevel,
                                 cosmeticBlockingEnabled = state.prefs.cosmeticBlockingEnabled,
+                                isInteractiveVisible = webViewInteractive,
+                                tvTheaterMode = webViewTheaterMode,
                                 commands = viewModel.webCommands,
                                 onPageStarted = viewModel::onWebPageStarted,
                                 onProgressChanged = viewModel::onWebProgressChanged,
@@ -224,7 +240,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                             )
 
                             // Helpful non-blocking notice on emulators/devices lacking Widevine DRM
-                            if (state.showDrmUnavailableNotice && !isVideoFullscreen) {
+                            if (webViewInteractive && state.showDrmUnavailableNotice && !isVideoFullscreen) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
@@ -270,9 +286,8 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 }
                             }
 
-                            // Graceful offline / network error overlay
                             val errorMsg = state.pageError
-                            if (errorMsg != null) {
+                            if (webViewInteractive && errorMsg != null) {
                                 WebErrorOverlay(
                                     message = errorMsg,
                                     onRetry = viewModel::reloadWebView
@@ -281,8 +296,54 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                         }
                     }
 
-                    // Secondary Tab: Telugu Serials Official Hub
-                    if (state.selectedTab == AppDestination.SERIALS && !isVideoFullscreen) {
+                    // ZEE5-TV-Style Native Elder-Friendly Living Room Experience
+                    if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.BROWSE_NATIVE) {
+                        TvZee5HomeExperience(
+                            state = state,
+                            isHardwareTv = isHardwareTv,
+                            onSelectTvDestination = viewModel::selectTvDestination,
+                            onSelectShow = viewModel::selectTvShow,
+                            onPlayLatestEpisode = viewModel::playLatestTvEpisode,
+                            onPlayEpisode = viewModel::playTvEpisode,
+                            onResumeLastWatched = viewModel::resumeLastWatchedInTv,
+                            onRefreshEpisodes = viewModel::refreshTvShowEpisodes,
+                            onOpenFullWebMode = viewModel::openTvFullWebMode,
+                            onSelectPreferredPlayer = viewModel::setPreferredPlayer,
+                            onSelectStreamQualityMode = viewModel::setStreamQualityMode,
+                            onSetShieldsEnabled = viewModel::setShieldsEnabled,
+                            onSelectShieldLevel = viewModel::setShieldLevel,
+                            onToggleEasyTvModeOnPhone = viewModel::setEasyTvModeOnPhone,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(3f)
+                        )
+                    }
+
+                    // Auto-hiding ZEE5-TV Fullscreen Player Remote Control Overlay
+                    if (useTvCinemaUi && state.tvScreenMode == TvScreenMode.FULLSCREEN_PLAYER && !isVideoFullscreen) {
+                        TvPlayerOverlay(
+                            episodeTitle = state.pageTitle,
+                            showName = state.selectedTvSerial.title,
+                            pageBlockedCount = state.pageBlockedCount,
+                            qualityLabel = state.prefs.streamQualityMode.label,
+                            hasPreviousEpisode = state.hasPreviousEpisode,
+                            hasNextEpisode = state.hasNextEpisode,
+                            hasExternalStream = state.bestDetectedStream != null,
+                            onBackToEpisodes = viewModel::exitTvPlayerToBrowse,
+                            onPlayPause = viewModel::toggleVideoPlayPause,
+                            onSeek = viewModel::seekVideoBy,
+                            onPreviousEpisode = viewModel::playPreviousTvEpisode,
+                            onNextEpisode = viewModel::playNextTvEpisode,
+                            onFullscreen = viewModel::requestVideoFullscreen,
+                            onOpenPlayerSwitcher = viewModel::openQuickActionsSheet,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(4f)
+                        )
+                    }
+
+                    // Standard Phone Secondary Tabs
+                    if (!useTvCinemaUi && state.selectedTab == AppDestination.SERIALS && !isVideoFullscreen) {
                         SerialsHubScreen(
                             selectedCategory = state.selectedSerialCategory,
                             searchQuery = state.serialSearchQuery,
@@ -298,8 +359,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                         )
                     }
 
-                    // Secondary Tab: Saved & Telugu Filters
-                    if (state.selectedTab == AppDestination.SAVED && !isVideoFullscreen) {
+                    if (!useTvCinemaUi && state.selectedTab == AppDestination.SAVED && !isVideoFullscreen) {
                         SavedAndFilterScreen(
                             prefs = state.prefs,
                             totalBlockedCount = state.totalBlockedCount,
@@ -328,8 +388,8 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                         exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 16.dp)
-                            .zIndex(5f)
+                            .padding(bottom = 18.dp)
+                            .zIndex(6f)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -388,6 +448,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             isBookmarked = state.isCurrentBookmarked,
             desktopModeEnabled = state.prefs.desktopModeEnabled,
             teluguFilterEnabled = state.prefs.teluguFilterEnabled,
+            easyTvModeEnabled = state.prefs.easyTvModeOnPhone,
             preferredPlayer = state.prefs.preferredPlayer,
             streamQualityMode = state.prefs.streamQualityMode,
             detectedStreams = state.detectedStreams,
@@ -418,6 +479,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
             onReloadPage = viewModel::reloadWebView,
             onToggleDesktopMode = viewModel::setDesktopModeEnabled,
             onToggleTeluguFilter = viewModel::setTeluguFilterEnabled,
+            onToggleEasyTvMode = viewModel::setEasyTvModeOnPhone,
             onQuickOpenUrl = viewModel::openOfficialUrl,
             onDismiss = viewModel::closeQuickActionsSheet
         )
@@ -425,17 +487,58 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
 }
 
 @Composable
+private fun TvFullWebReturnBar(
+    title: String,
+    onReturnToTvHome: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Button(
+                onClick = onReturnToTvHome,
+                modifier = Modifier
+                    .tvFocusRing(RoundedCornerShape(50))
+                    .testTag("tv_return_to_home_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Back to Easy TV Home")
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun WatchTopChrome(
     state: MainUiState,
-    isTv: Boolean,
     onBack: () -> Unit,
     onOpenShieldsSheet: () -> Unit,
     onOpenEpisodesSheet: () -> Unit,
-    onOpenQuickActions: () -> Unit,
-    onTvPlayPause: () -> Unit,
-    onTvSeek: (Int) -> Unit,
-    onTvFullscreen: () -> Unit,
-    onTvScroll: (Int) -> Unit
+    onOpenQuickActions: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -566,7 +669,7 @@ private fun WatchTopChrome(
                     }
                 }
 
-                // Clean Player Switcher & Menu Button (shows active external player like VLC when selected)
+                // Clean Player Switcher & Menu Button
                 if (state.prefs.preferredPlayer.isExternal) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
@@ -609,62 +712,6 @@ private fun WatchTopChrome(
                 }
             }
 
-            // Dedicated Android TV / Google TV D-Pad Playback & Scroll Bar (TV devices only)
-            if (isTv) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TvActionChip(
-                        label = "Play / Pause",
-                        icon = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_tv_play_pause),
-                        onClick = onTvPlayPause,
-                        testTag = "tv_play_pause_button"
-                    )
-                    TvActionChip(
-                        label = "-10s",
-                        icon = Icons.Rounded.Replay10,
-                        contentDescription = stringResource(R.string.cd_tv_rewind),
-                        onClick = { onTvSeek(-10) },
-                        testTag = "tv_rewind_button"
-                    )
-                    TvActionChip(
-                        label = "+10s",
-                        icon = Icons.Rounded.Forward10,
-                        contentDescription = stringResource(R.string.cd_tv_forward),
-                        onClick = { onTvSeek(10) },
-                        testTag = "tv_forward_button"
-                    )
-                    TvActionChip(
-                        label = "Fullscreen",
-                        icon = Icons.Rounded.Fullscreen,
-                        contentDescription = stringResource(R.string.cd_tv_fullscreen),
-                        onClick = onTvFullscreen,
-                        testTag = "tv_fullscreen_button"
-                    )
-                    TvActionChip(
-                        label = "Scroll Up",
-                        icon = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.cd_tv_scroll_up),
-                        onClick = { onTvScroll(-450) },
-                        testTag = "tv_scroll_up_button"
-                    )
-                    TvActionChip(
-                        label = "Scroll Down",
-                        icon = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.cd_tv_scroll_down),
-                        onClick = { onTvScroll(450) },
-                        testTag = "tv_scroll_down_button"
-                    )
-                }
-            }
-
             if (state.isLoading) {
                 LinearProgressIndicator(
                     progress = { (state.loadProgress.coerceIn(5, 100)) / 100f },
@@ -682,44 +729,6 @@ private fun WatchTopChrome(
                         .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TvActionChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .tvFocusRing(CircleShape)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

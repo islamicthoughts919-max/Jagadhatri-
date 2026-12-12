@@ -41,12 +41,13 @@ fun rememberIsTvDevice(): Boolean {
 }
 
 /**
- * Adds a crisp Saffron Gold D-Pad focus ring and subtle scale elevation for Android TV / Google TV
- * remotes as well as hardware keyboard navigation on tablets and ChromeOS.
+ * Adds a high-contrast Saffron Gold D-Pad focus ring and smooth scale lift for Android TV / Google TV
+ * remotes so older viewers can always see exactly which card or button is highlighted from the couch.
  */
 fun Modifier.tvFocusRing(
     shape: Shape,
-    focusedScale: Float = 1.03f
+    focusedScale: Float = 1.05f,
+    borderWidthDp: Float = 3f
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -62,7 +63,7 @@ fun Modifier.tvFocusRing(
             scaleY = scale
         }
         .border(
-            width = if (isFocused) 2.5.dp else 0.dp,
+            width = if (isFocused) borderWidthDp.dp else 0.dp,
             color = borderColor,
             shape = shape
         )

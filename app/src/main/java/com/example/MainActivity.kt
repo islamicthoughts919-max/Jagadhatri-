@@ -48,6 +48,16 @@ class MainActivity : ComponentActivity() {
                 mainViewModel.seekVideoBy(-10)
                 true
             }
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_CHANNEL_UP -> {
+                mainViewModel.playNextTvEpisode()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                mainViewModel.playPreviousTvEpisode()
+                true
+            }
             else -> super.onKeyDown(keyCode, event)
         }
     }
