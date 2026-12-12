@@ -79,6 +79,24 @@ object OfficialBrowserUserAgents {
             MediaDrm.isCryptoSchemeSupported(WIDEVINE_UUID)
         }.getOrDefault(false)
     }
+
+    /**
+     * Forces a real 1280px desktop layout viewport (matching Chrome's "Desktop site" toggle)
+     * so ZEE5 does not treat phone WebViews as narrow mobile screens restricted to promo clips.
+     */
+    val FORCE_DESKTOP_VIEWPORT_JS: String = """
+        (function() {
+            try {
+                var vp = document.querySelector('meta[name="viewport"]');
+                if (!vp) {
+                    vp = document.createElement('meta');
+                    vp.name = 'viewport';
+                    (document.head || document.documentElement).appendChild(vp);
+                }
+                vp.setAttribute('content', 'width=1280, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes');
+            } catch (e) {}
+        })();
+    """.trimIndent()
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -108,6 +126,7 @@ fun OfficialZee5WebViewContainer(
     val hasWidevineDrm = remember { OfficialBrowserUserAgents.isWidevineDrmSupported() }
 
     val latestTeluguFilter by rememberUpdatedState(teluguFilterEnabled)
+    val latestDesktopMode by rememberUpdatedState(desktopModeEnabled)
     val latestCosmeticBlocking by rememberUpdatedState(cosmeticBlockingEnabled)
     val latestOnPageStarted by rememberUpdatedState(onPageStarted)
     val latestOnProgressChanged by rememberUpdatedState(onProgressChanged)
@@ -159,6 +178,10 @@ fun OfficialZee5WebViewContainer(
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
                 cacheMode = WebSettings.LOAD_DEFAULT
+            }
+
+            if (desktopModeEnabled) {
+                setInitialScale(1)
             }
 
             val currentWebView = this
@@ -310,12 +333,18 @@ fun OfficialZee5WebViewContainer(
                 if (url != null) {
                     latestOnPageStarted(url)
                 }
+                if (view != null && latestDesktopMode) {
+                    view.evaluateJavascript(OfficialBrowserUserAgents.FORCE_DESKTOP_VIEWPORT_JS, null)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (view != null && url != null) {
                     runCatching { CookieManager.getInstance().flush() }
                     latestOnNavigationUpdated(url, view.title, view.canGoBack(), view.canGoForward())
+                    if (latestDesktopMode) {
+                        view.evaluateJavascript(OfficialBrowserUserAgents.FORCE_DESKTOP_VIEWPORT_JS, null)
+                    }
                     if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
                         view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
                     }
@@ -373,6 +402,16 @@ fun OfficialZee5WebViewContainer(
                         OfficialBrowserUserAgents.DESKTOP_CHROME
                     } else {
                         OfficialBrowserUserAgents.MOBILE_CHROME
+                    }
+                    webView.setInitialScale(if (command.enabled) 1 else 0)
+                    webView.url?.let { webView.loadUrl(it) } ?: webView.reload()
+                }
+                WebViewCommand.ClearSiteDataAndReload -> {
+                    runCatching {
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                        webView.clearCache(true)
+                        webView.clearHistory()
                     }
                     webView.url?.let { webView.loadUrl(it) } ?: webView.reload()
                 }

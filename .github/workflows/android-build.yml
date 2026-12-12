@@ -2,15 +2,7 @@ name: Build Android App (APK & AAB)
 
 on:
   push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
   pull_request:
-    branches:
-      - main
-      - master
   workflow_dispatch:
 
 permissions:
@@ -70,23 +62,27 @@ jobs:
           mkdir -p release-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/TeluguSerials-debug.apk
 
-      - name: Build Signed Release APK & AAB (when signing secrets are configured)
-        if: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+      - name: Build Signed Release APK & AAB (optional when signing secrets exist)
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
-          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+            if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+              ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+            else
+              gradle assembleRelease bundleRelease --no-daemon --stacktrace
+            fi
+            cp app/build/outputs/apk/release/app-release.apk release-artifacts/TeluguSerials-release.apk
+            cp app/build/outputs/bundle/release/app-release.aab release-artifacts/TeluguSerials-release.aab
+            rm -f my-upload-key.jks
           else
-            gradle assembleRelease bundleRelease --no-daemon --stacktrace
+            echo "Release signing secrets not set; skipping signed release build (Debug APK built successfully)."
           fi
-          cp app/build/outputs/apk/release/app-release.apk release-artifacts/TeluguSerials-release.apk
-          cp app/build/outputs/bundle/release/app-release.aab release-artifacts/TeluguSerials-release.aab
-          rm -f my-upload-key.jks
 
       - name: Upload Android App Artifacts
         uses: actions/upload-artifact@v4
@@ -98,7 +94,7 @@ jobs:
   publish-release:
     name: Publish Android APK Release
     needs: build-android
-    if: ${{ github.event_name == 'push' }}
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -130,6 +126,6 @@ jobs:
             gh release create "$TAG" release-artifacts/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "$TITLE" \
-              --notes "Automatically built Android app after GitHub sync. Download \`TeluguSerials-debug.apk\` to install on Android." \
+              --notes "Automatically built Android app after GitHub sync. Download \`TeluguSerials-debug.apk\` to install on Android or Android TV." \
               $PRERELEASE_FLAG
           fi

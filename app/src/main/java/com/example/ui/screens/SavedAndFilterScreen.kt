@@ -67,6 +67,7 @@ fun SavedAndFilterScreen(
     onSetDesktopMode: (Boolean) -> Unit,
     onSetShieldsEnabled: (Boolean) -> Unit,
     onSelectShieldLevel: (ShieldLevel) -> Unit,
+    onClearSiteData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -295,6 +296,26 @@ fun SavedAndFilterScreen(
                             onCheckedChange = onSetHideNonTelugu,
                             testTag = "toggle_hide_non_telugu"
                         )
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
+                        OutlinedButton(
+                            onClick = onClearSiteData,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("clear_zee5_site_data_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Clear ZEE5 Cookies & Cache (Fix Promo Loop)")
+                        }
                     }
                 }
             }

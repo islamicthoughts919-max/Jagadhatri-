@@ -294,6 +294,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                             onSetDesktopMode = viewModel::setDesktopModeEnabled,
                             onSetShieldsEnabled = viewModel::setShieldsEnabled,
                             onSelectShieldLevel = viewModel::setShieldLevel,
+                            onClearSiteData = viewModel::clearZee5SiteDataAndReload,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .statusBarsPadding()

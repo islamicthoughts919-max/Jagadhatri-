@@ -47,6 +47,7 @@ sealed interface WebViewCommand {
     data class SeekBySeconds(val seconds: Int) : WebViewCommand
     data object RequestVideoFullscreen : WebViewCommand
     data class ScrollPage(val deltaY: Int) : WebViewCommand
+    data object ClearSiteDataAndReload : WebViewCommand
 }
 
 data class MainUiState(
@@ -308,6 +309,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun scrollWebPage(deltaY: Int) {
         _webCommands.tryEmit(WebViewCommand.ScrollPage(deltaY))
+    }
+
+    fun clearZee5SiteDataAndReload() {
+        showStatusBanner("Cleared ZEE5 cookies & cache — reloading")
+        internalState.update { it.copy(selectedTab = AppDestination.WATCH) }
+        _webCommands.tryEmit(WebViewCommand.ClearSiteDataAndReload)
     }
 
     fun onRequestBlocked(event: BlockedRequestEvent) {
