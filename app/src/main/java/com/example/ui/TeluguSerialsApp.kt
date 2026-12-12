@@ -38,12 +38,19 @@ import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -85,6 +92,8 @@ import com.example.ui.components.ShieldsControlSheet
 import com.example.ui.screens.SavedAndFilterScreen
 import com.example.ui.screens.SerialsHubScreen
 import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.tv.rememberIsTvDevice
+import com.example.ui.tv.tvFocusRing
 import com.example.ui.web.OfficialZee5WebViewContainer
 import kotlinx.coroutines.delay
 
@@ -115,8 +124,10 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
         }
     }
 
+    val isTv = rememberIsTvDevice()
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
+        val useNavigationRail = isTv || maxWidth >= 600.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -134,6 +145,10 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .padding(
+                        horizontal = if (isTv && !isVideoFullscreen) 18.dp else 0.dp,
+                        vertical = if (isTv && !isVideoFullscreen) 10.dp else 0.dp
+                    )
             ) {
                 if (useNavigationRail && !isVideoFullscreen) {
                     SideNavigationRail(
@@ -153,6 +168,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                         if (!isVideoFullscreen) {
                             WatchTopChrome(
                                 state = state,
+                                isTv = isTv,
                                 onBack = viewModel::goBackInWebView,
                                 onReload = viewModel::reloadWebView,
                                 onOpenShieldsSheet = viewModel::openShieldsSheet,
@@ -160,7 +176,12 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                                 onToggleBookmark = viewModel::toggleCurrentBookmark,
                                 onOpenExternal = { openSafeExternalUrl(context, state.currentUrl) },
                                 onToggleTeluguFilter = viewModel::toggleTeluguFilter,
-                                onQuickOpenUrl = viewModel::openOfficialUrl
+                                onToggleDesktopMode = viewModel::toggleDesktopMode,
+                                onQuickOpenUrl = viewModel::openOfficialUrl,
+                                onTvPlayPause = viewModel::toggleVideoPlayPause,
+                                onTvSeek = viewModel::seekVideoBy,
+                                onTvFullscreen = viewModel::requestVideoFullscreen,
+                                onTvScroll = viewModel::scrollWebPage
                             )
                         }
 
@@ -168,6 +189,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                             OfficialZee5WebViewContainer(
                                 initialUrl = Zee5Catalog.DEFAULT_START_URL,
                                 teluguFilterEnabled = state.prefs.teluguFilterEnabled,
+                                desktopModeEnabled = state.prefs.desktopModeEnabled,
                                 shieldsEnabled = state.prefs.shieldsEnabled,
                                 shieldLevel = state.prefs.shieldLevel,
                                 cosmeticBlockingEnabled = state.prefs.cosmeticBlockingEnabled,
@@ -220,6 +242,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
                             onSetTeluguFilter = viewModel::setTeluguFilterEnabled,
                             onSetFullEpisodesOnly = viewModel::setFullEpisodesOnly,
                             onSetHideNonTelugu = viewModel::setHideNonTeluguLinks,
+                            onSetDesktopMode = viewModel::setDesktopModeEnabled,
                             onSetShieldsEnabled = viewModel::setShieldsEnabled,
                             onSelectShieldLevel = viewModel::setShieldLevel,
                             modifier = Modifier
@@ -294,6 +317,7 @@ fun TeluguSerialsApp(viewModel: MainViewModel) {
 @Composable
 private fun WatchTopChrome(
     state: MainUiState,
+    isTv: Boolean,
     onBack: () -> Unit,
     onReload: () -> Unit,
     onOpenShieldsSheet: () -> Unit,
@@ -301,7 +325,12 @@ private fun WatchTopChrome(
     onToggleBookmark: () -> Unit,
     onOpenExternal: () -> Unit,
     onToggleTeluguFilter: () -> Unit,
-    onQuickOpenUrl: (url: String, title: String?) -> Unit
+    onToggleDesktopMode: () -> Unit,
+    onQuickOpenUrl: (url: String, title: String?) -> Unit,
+    onTvPlayPause: () -> Unit,
+    onTvSeek: (Int) -> Unit,
+    onTvFullscreen: () -> Unit,
+    onTvScroll: (Int) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -375,6 +404,7 @@ private fun WatchTopChrome(
                         }
                     ),
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
                         .clickable(onClick = onOpenShieldsSheet)
                         .testTag("open_shields_sheet_button")
@@ -415,6 +445,7 @@ private fun WatchTopChrome(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
                         .clickable(onClick = onOpenEpisodesSheet)
                         .testTag("open_episodes_sheet_button")
@@ -489,7 +520,7 @@ private fun WatchTopChrome(
                 }
             }
 
-            // Compact Telugu Quick-Filter Bar
+            // Compact Telugu Quick-Filter + Desktop Mode Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -499,6 +530,17 @@ private fun WatchTopChrome(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                QuickStripChip(
+                    label = if (state.prefs.desktopModeEnabled) {
+                        "${stringResource(R.string.desktop_mode_on)} (Full Ep)"
+                    } else {
+                        stringResource(R.string.desktop_mode_off)
+                    },
+                    highlighted = state.prefs.desktopModeEnabled,
+                    onClick = onToggleDesktopMode,
+                    testTag = "quick_toggle_desktop_mode"
+                )
+
                 QuickStripChip(
                     label = if (state.prefs.teluguFilterEnabled) {
                         stringResource(R.string.filter_telugu_active)
@@ -538,6 +580,62 @@ private fun WatchTopChrome(
                 )
             }
 
+            // Dedicated Android TV / Google TV D-Pad Playback & Scroll Bar
+            if (isTv) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvActionChip(
+                        label = "Play / Pause",
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_tv_play_pause),
+                        onClick = onTvPlayPause,
+                        testTag = "tv_play_pause_button"
+                    )
+                    TvActionChip(
+                        label = "-10s",
+                        icon = Icons.Rounded.Replay10,
+                        contentDescription = stringResource(R.string.cd_tv_rewind),
+                        onClick = { onTvSeek(-10) },
+                        testTag = "tv_rewind_button"
+                    )
+                    TvActionChip(
+                        label = "+10s",
+                        icon = Icons.Rounded.Forward10,
+                        contentDescription = stringResource(R.string.cd_tv_forward),
+                        onClick = { onTvSeek(10) },
+                        testTag = "tv_forward_button"
+                    )
+                    TvActionChip(
+                        label = "Fullscreen",
+                        icon = Icons.Rounded.Fullscreen,
+                        contentDescription = stringResource(R.string.cd_tv_fullscreen),
+                        onClick = onTvFullscreen,
+                        testTag = "tv_fullscreen_button"
+                    )
+                    TvActionChip(
+                        label = "Scroll Up",
+                        icon = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.cd_tv_scroll_up),
+                        onClick = { onTvScroll(-450) },
+                        testTag = "tv_scroll_up_button"
+                    )
+                    TvActionChip(
+                        label = "Scroll Down",
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.cd_tv_scroll_down),
+                        onClick = { onTvScroll(450) },
+                        testTag = "tv_scroll_down_button"
+                    )
+                }
+            }
+
             if (state.isLoading) {
                 LinearProgressIndicator(
                     progress = { (state.loadProgress.coerceIn(5, 100)) / 100f },
@@ -555,6 +653,44 @@ private fun WatchTopChrome(
                         .background(MaterialTheme.colorScheme.outlineVariant)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TvActionChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .tvFocusRing(CircleShape)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -582,6 +718,7 @@ private fun QuickStripChip(
             }
         ),
         modifier = Modifier
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(testTag)

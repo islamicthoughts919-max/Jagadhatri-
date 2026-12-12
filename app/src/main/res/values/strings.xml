@@ -22,4 +22,12 @@
     <string name="official_notice_body">All video streams, sign-in sessions, and episodes load directly from official zee5.com without modifying or rehosting any content.</string>
     <string name="cd_shields_button">Open Brave-style Ad &amp; Tracker Shields</string>
     <string name="shields_title">Shields</string>
+    <string name="desktop_mode_on">Desktop Mode</string>
+    <string name="desktop_mode_off">Mobile Mode</string>
+    <string name="cd_tv_play_pause">Play or pause video</string>
+    <string name="cd_tv_rewind">Rewind 10 seconds</string>
+    <string name="cd_tv_forward">Forward 10 seconds</string>
+    <string name="cd_tv_fullscreen">Toggle fullscreen video</string>
+    <string name="cd_tv_scroll_down">Scroll page down</string>
+    <string name="cd_tv_scroll_up">Scroll page up</string>
 </resources>

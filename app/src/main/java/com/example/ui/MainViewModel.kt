@@ -38,10 +38,15 @@ enum class EpisodeFilterMode(val label: String) {
 
 sealed interface WebViewCommand {
     data class LoadUrl(val url: String) : WebViewCommand
+    data class ApplyDesktopMode(val enabled: Boolean) : WebViewCommand
     data object GoBack : WebViewCommand
     data object GoForward : WebViewCommand
     data object Reload : WebViewCommand
     data object ScanEpisodes : WebViewCommand
+    data object TogglePlayPause : WebViewCommand
+    data class SeekBySeconds(val seconds: Int) : WebViewCommand
+    data object RequestVideoFullscreen : WebViewCommand
+    data class ScrollPage(val deltaY: Int) : WebViewCommand
 }
 
 data class MainUiState(
@@ -272,6 +277,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setCosmeticBlockingEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setCosmeticBlockingEnabled(enabled) }
         _webCommands.tryEmit(WebViewCommand.Reload)
+    }
+
+    fun setDesktopModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setDesktopModeEnabled(enabled) }
+        showStatusBanner(
+            if (enabled) "Desktop Mode ON — unlocks full episodes" else "Mobile Mode ON"
+        )
+        _webCommands.tryEmit(WebViewCommand.ApplyDesktopMode(enabled))
+    }
+
+    fun toggleDesktopMode() {
+        setDesktopModeEnabled(!uiState.value.prefs.desktopModeEnabled)
+    }
+
+    fun toggleVideoPlayPause() {
+        _webCommands.tryEmit(WebViewCommand.TogglePlayPause)
+    }
+
+    fun seekVideoBy(seconds: Int) {
+        _webCommands.tryEmit(WebViewCommand.SeekBySeconds(seconds))
+    }
+
+    fun requestVideoFullscreen() {
+        _webCommands.tryEmit(WebViewCommand.RequestVideoFullscreen)
+    }
+
+    fun scrollWebPage(deltaY: Int) {
+        _webCommands.tryEmit(WebViewCommand.ScrollPage(deltaY))
     }
 
     fun onRequestBlocked(event: BlockedRequestEvent) {

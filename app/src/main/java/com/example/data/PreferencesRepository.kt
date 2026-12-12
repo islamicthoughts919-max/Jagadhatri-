@@ -27,6 +27,7 @@ data class UserFilterPreferences(
     val shieldsEnabled: Boolean = true,
     val shieldLevel: ShieldLevel = ShieldLevel.STANDARD,
     val cosmeticBlockingEnabled: Boolean = true,
+    val desktopModeEnabled: Boolean = true,
     val lastWatchedUrl: String = Zee5Catalog.DEFAULT_START_URL,
     val lastWatchedTitle: String = "Jagadhatri — December 10, 2026",
     val bookmarks: List<SavedBookmark> = emptyList()
@@ -41,6 +42,7 @@ class PreferencesRepository(private val context: Context) {
         val SHIELDS_ENABLED = booleanPreferencesKey("shields_enabled")
         val SHIELD_LEVEL = stringPreferencesKey("shield_level")
         val COSMETIC_BLOCKING = booleanPreferencesKey("cosmetic_blocking_enabled")
+        val DESKTOP_MODE = booleanPreferencesKey("desktop_mode_enabled")
         val LAST_URL = stringPreferencesKey("last_watched_url")
         val LAST_TITLE = stringPreferencesKey("last_watched_title")
         val BOOKMARKS = stringSetPreferencesKey("saved_bookmarks")
@@ -77,6 +79,7 @@ class PreferencesRepository(private val context: Context) {
                 shieldsEnabled = prefs[Keys.SHIELDS_ENABLED] ?: true,
                 shieldLevel = parsedLevel,
                 cosmeticBlockingEnabled = prefs[Keys.COSMETIC_BLOCKING] ?: true,
+                desktopModeEnabled = prefs[Keys.DESKTOP_MODE] ?: true,
                 lastWatchedUrl = safeLastUrl,
                 lastWatchedTitle = prefs[Keys.LAST_TITLE] ?: "Jagadhatri — December 10, 2026",
                 bookmarks = parsedBookmarks
@@ -105,6 +108,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setCosmeticBlockingEnabled(enabled: Boolean) {
         context.appPreferencesDataStore.edit { it[Keys.COSMETIC_BLOCKING] = enabled }
+    }
+
+    suspend fun setDesktopModeEnabled(enabled: Boolean) {
+        context.appPreferencesDataStore.edit { it[Keys.DESKTOP_MODE] = enabled }
     }
 
     suspend fun saveLastVisited(url: String, title: String) {

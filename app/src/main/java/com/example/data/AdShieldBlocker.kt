@@ -54,14 +54,10 @@ object AdShieldBlocker {
         "fonts.gstatic.com"
     )
 
-    // Standard third-party ad networks, popunder scripts, and display ad exchanges
+    // Standard third-party banner/popunder ad networks (safe for ZEE5 full-episode playback)
     private val standardAdHosts = setOf(
         "pagead2.googlesyndication.com",
         "tpc.googlesyndication.com",
-        "googleads.g.doubleclick.net",
-        "adclick.g.doubleclick.net",
-        "cm.g.doubleclick.net",
-        "stats.g.doubleclick.net",
         "googleadservices.com",
         "www.googleadservices.com",
         "adservice.google.com",
@@ -185,6 +181,10 @@ object AdShieldBlocker {
         "imasdk.googleapis.com",
         "pubads.g.doubleclick.net",
         "securepubads.g.doubleclick.net",
+        "googleads.g.doubleclick.net",
+        "adclick.g.doubleclick.net",
+        "cm.g.doubleclick.net",
+        "stats.g.doubleclick.net",
         "doubleclick.net",
         "fwmrm.net",
         "freewheel.tv",

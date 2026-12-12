@@ -17,8 +17,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +44,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.AdShieldBlocker
 import com.example.data.BlockedRequestEvent
@@ -54,12 +55,27 @@ import com.example.data.ShieldLevel
 import com.example.data.Zee5UrlGuard
 import com.example.ui.WebViewCommand
 import kotlinx.coroutines.flow.SharedFlow
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Clean Chrome User-Agents without Android WebView's "; wv" marker.
+ * Desktop Mode is default so ZEE5 serves full episodes instead of mobile-app promo previews.
+ */
+object OfficialBrowserUserAgents {
+    const val DESKTOP_CHROME =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+    const val MOBILE_CHROME =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun OfficialZee5WebViewContainer(
     initialUrl: String,
     teluguFilterEnabled: Boolean,
+    desktopModeEnabled: Boolean,
     shieldsEnabled: Boolean,
     shieldLevel: ShieldLevel,
     cosmeticBlockingEnabled: Boolean,
@@ -75,6 +91,7 @@ fun OfficialZee5WebViewContainer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val latestTeluguFilter by rememberUpdatedState(teluguFilterEnabled)
@@ -106,6 +123,8 @@ fun OfficialZee5WebViewContainer(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(android.graphics.Color.parseColor("#0E0B14"))
+            isFocusable = true
+            isFocusableInTouchMode = true
 
             settings.apply {
                 javaScriptEnabled = true
@@ -113,8 +132,13 @@ fun OfficialZee5WebViewContainer(
                 mediaPlaybackRequiresUserGesture = false
                 loadWithOverviewMode = true
                 useWideViewPort = true
-                builtInZoomControls = false
+                builtInZoomControls = true
                 displayZoomControls = false
+                userAgentString = if (desktopModeEnabled) {
+                    OfficialBrowserUserAgents.DESKTOP_CHROME
+                } else {
+                    OfficialBrowserUserAgents.MOBILE_CHROME
+                }
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 allowFileAccess = false
                 allowContentAccess = false
@@ -129,6 +153,39 @@ fun OfficialZee5WebViewContainer(
                 setAcceptThirdPartyCookies(currentWebView, true)
             }
         }
+    }
+
+    // Keep User-Agent synchronized when persisted Desktop Mode preference loads
+    LaunchedEffect(desktopModeEnabled, webView) {
+        val desiredUa = if (desktopModeEnabled) {
+            OfficialBrowserUserAgents.DESKTOP_CHROME
+        } else {
+            OfficialBrowserUserAgents.MOBILE_CHROME
+        }
+        if (webView.settings.userAgentString != desiredUa) {
+            webView.settings.userAgentString = desiredUa
+            webView.url?.let { webView.loadUrl(it) }
+        }
+    }
+
+    // Pause video playback cleanly when TV/device enters low-power sleep (Android TV guideline)
+    DisposableEffect(lifecycleOwner, webView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> webView.onResume()
+                Lifecycle.Event.ON_STOP -> {
+                    webView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v&&!v.paused){v.pause();}})();",
+                        null
+                    )
+                    webView.onPause()
+                    CookieManager.getInstance().flush()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val triggerReadOnlyScan = remember(webView) {
@@ -238,12 +295,12 @@ fun OfficialZee5WebViewContainer(
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (view != null && url != null) {
+                    CookieManager.getInstance().flush()
                     latestOnNavigationUpdated(url, view.title, view.canGoBack(), view.canGoForward())
                     if (atomicShieldsEnabled.get() && latestCosmeticBlocking) {
                         view.evaluateJavascript(AdShieldBlocker.COSMETIC_SHIELD_JS, null)
                     }
                     triggerReadOnlyScan()
-                    // Re-scan once SPA episode rails finish hydrating
                     mainHandler.removeCallbacks(delayedScanRunnable)
                     mainHandler.postDelayed(delayedScanRunnable, 1_800L)
                 }
@@ -277,6 +334,7 @@ fun OfficialZee5WebViewContainer(
         onDispose {
             mainHandler.removeCallbacks(delayedScanRunnable)
             customViewCallback?.onCustomViewHidden()
+            CookieManager.getInstance().flush()
             webView.stopLoading()
             webView.destroy()
         }
@@ -289,6 +347,14 @@ fun OfficialZee5WebViewContainer(
                     if (Zee5UrlGuard.isAllowedWebViewNavigation(command.url)) {
                         webView.loadUrl(command.url)
                     }
+                }
+                is WebViewCommand.ApplyDesktopMode -> {
+                    webView.settings.userAgentString = if (command.enabled) {
+                        OfficialBrowserUserAgents.DESKTOP_CHROME
+                    } else {
+                        OfficialBrowserUserAgents.MOBILE_CHROME
+                    }
+                    webView.url?.let { webView.loadUrl(it) } ?: webView.reload()
                 }
                 WebViewCommand.GoBack -> {
                     if (customFullscreenView != null) {
@@ -310,6 +376,29 @@ fun OfficialZee5WebViewContainer(
                 }
                 WebViewCommand.ScanEpisodes -> {
                     triggerReadOnlyScan()
+                }
+                WebViewCommand.TogglePlayPause -> {
+                    webView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){if(v.paused){v.play();}else{v.pause();}}})();",
+                        null
+                    )
+                }
+                is WebViewCommand.SeekBySeconds -> {
+                    val delta = command.seconds.coerceIn(-60, 60)
+                    webView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v&&isFinite(v.currentTime)){v.currentTime=Math.max(0,v.currentTime+($delta));}})();",
+                        null
+                    )
+                }
+                WebViewCommand.RequestVideoFullscreen -> {
+                    webView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}}})();",
+                        null
+                    )
+                }
+                is WebViewCommand.ScrollPage -> {
+                    val dy = command.deltaY.coerceIn(-1200, 1200)
+                    webView.evaluateJavascript("window.scrollBy({top:$dy,behavior:'smooth'});", null)
                 }
             }
         }

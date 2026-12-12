@@ -53,6 +53,7 @@ import com.example.data.ShieldLevel
 import com.example.data.UserFilterPreferences
 import com.example.data.Zee5Catalog
 import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.tv.tvFocusRing
 
 @Composable
 fun SavedAndFilterScreen(
@@ -63,6 +64,7 @@ fun SavedAndFilterScreen(
     onSetTeluguFilter: (Boolean) -> Unit,
     onSetFullEpisodesOnly: (Boolean) -> Unit,
     onSetHideNonTelugu: (Boolean) -> Unit,
+    onSetDesktopMode: (Boolean) -> Unit,
     onSetShieldsEnabled: (Boolean) -> Unit,
     onSelectShieldLevel: (ShieldLevel) -> Unit,
     modifier: Modifier = Modifier
@@ -248,6 +250,19 @@ fun SavedAndFilterScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         FilterToggleRow(
+                            title = "Desktop Browser Mode (Full Episodes)",
+                            description = "Uses a Desktop Chrome browser identity so ZEE5 plays full episodes instead of mobile-app promo previews.",
+                            checked = prefs.desktopModeEnabled,
+                            onCheckedChange = onSetDesktopMode,
+                            testTag = "toggle_desktop_mode"
+                        )
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
+                        FilterToggleRow(
                             title = "Auto-Route to Telugu TV Shows",
                             description = "Redirects generic ZEE5 Home & TV roots to official Telugu Serials while keeping login & episodes untouched.",
                             checked = prefs.teluguFilterEnabled,
@@ -421,6 +436,7 @@ private fun BookmarkItemCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onOpen)
     ) {

@@ -198,7 +198,11 @@ object Zee5UrlGuard {
         }
     }
 
-    fun classifyExtractedLink(url: String, rawTitle: String): ExtractedZee5Link? {
+    fun classifyExtractedLink(
+        url: String,
+        rawTitle: String,
+        cardMeta: String = ""
+    ): ExtractedZee5Link? {
         if (!isPrimaryZee5Host(url)) return null
         val normalizedUrl = url.trim().substringBefore("#")
         val lowerUrl = normalizedUrl.lowercase()
@@ -219,10 +223,15 @@ object Zee5UrlGuard {
 
         if (displayTitle.length < 3) return null
         val lowerTitle = displayTitle.lowercase()
+        val lowerMeta = cardMeta.lowercase()
 
-        // Detect promos, teasers, clips, recaps, previews
-        val isPromo = promoOrClipKeywords.any { kw ->
-            lowerTitle.contains(kw) || lowerUrl.contains(kw.replace(" ", "-"))
+        // Detect promos, teasers, clips, recaps, previews, and sub-3-minute promo durations
+        val shortPromoDuration = Regex("\\b(0?[0-2]\\s*m(in)?|0?[1-5]\\d\\s*s(ec)?|0[0-2]:[0-5]\\d)\\b")
+            .containsMatchIn(lowerMeta)
+        val isPromo = shortPromoDuration || promoOrClipKeywords.any { kw ->
+            lowerTitle.contains(kw) ||
+                lowerMeta.contains(kw) ||
+                lowerUrl.contains(kw.replace(" ", "-"))
         }
 
         val segments = uri.pathSegments.filter { it.isNotBlank() }

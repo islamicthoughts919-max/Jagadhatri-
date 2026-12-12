@@ -4,7 +4,8 @@ An Android companion app focused on official **ZEE5 Telugu TV serials and full e
 
 ## Features
 
-- **Official ZEE5 Playback**: Streams directly from `https://www.zee5.com` with full login, cookie, DRM protected-media, and fullscreen video support—nothing official is broken or modified.
+- **Official ZEE5 Full-Episode Playback**: Uses Desktop Chrome mode by default so ZEE5 serves full episodes instead of mobile-app promo previews, while keeping login, cookies, DRM protected-media, and fullscreen video intact.
+- **Android TV & Google TV Compatible**: Ships as a single APK for phones, tablets, and Android TV / Google TV with Leanback home screen banner (`320×180`), optional touchscreen declaration, luminous D-Pad focus rings, overscan-safe layout, keep-screen-awake playback, and TV remote media/scroll controls.
 - **Brave-Style Shields (Ad & Tracker Blocker)**:
   - Network-level interception blocks third-party banner ads, popups, and analytics/tracking beacons while allowlisting official ZEE5 video streams and authentication.
   - **Standard** and **Aggressive** blocking modes plus cosmetic ad-slot hiding.

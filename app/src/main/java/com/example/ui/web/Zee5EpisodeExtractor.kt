@@ -8,7 +8,7 @@ import org.json.JSONTokener
 
 /**
  * Strictly read-only DOM link reader for official ZEE5 pages.
- * Never mutates ZEE5 DOM, player state, authentication, or scripts.
+ * Captures anchor titles plus surrounding card badge text so promos/previews are accurately filtered.
  */
 object Zee5EpisodeExtractor {
 
@@ -32,7 +32,9 @@ object Zee5EpisodeExtractor {
                         var img = a.querySelector('img[alt]');
                         if (img && img.alt) text = img.alt.trim();
                     }
-                    out.push({ u: cleanHref, t: text.slice(0, 120) });
+                    var card = a.closest('article, li, [class*="card"], [class*="episode"], [class*="Card"], [class*="Episode"]');
+                    var meta = card ? (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+                    out.push({ u: cleanHref, t: text.slice(0, 120), m: meta });
                 }
                 return JSON.stringify(out);
             } catch (e) {
@@ -44,7 +46,6 @@ object Zee5EpisodeExtractor {
     fun parseExtractedJson(rawEvalResult: String?): List<ExtractedZee5Link> {
         if (rawEvalResult.isNullOrBlank() || rawEvalResult == "null") return emptyList()
         return runCatching {
-            // evaluateJavascript returns a JSON-encoded string literal (quoted string containing JSON)
             val unwrapped = when (val token = JSONTokener(rawEvalResult).nextValue()) {
                 is String -> token
                 else -> rawEvalResult
@@ -57,13 +58,13 @@ object Zee5EpisodeExtractor {
                 val obj = array.optJSONObject(i) ?: continue
                 val url = obj.optString("u", "")
                 val title = obj.optString("t", "")
+                val cardMeta = obj.optString("m", "")
                 if (!seenUrls.add(url)) continue
-                val classified = Zee5UrlGuard.classifyExtractedLink(url, title)
+                val classified = Zee5UrlGuard.classifyExtractedLink(url, title, cardMeta)
                 if (classified != null) {
                     results.add(classified)
                 }
             }
-            // Sort full episodes first, then serials, then promos/clips
             results.sortedBy { item ->
                 when (item.type) {
                     ExtractedItemType.EPISODE -> 0

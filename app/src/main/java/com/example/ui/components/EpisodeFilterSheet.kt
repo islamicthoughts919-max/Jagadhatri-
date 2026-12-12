@@ -59,6 +59,7 @@ import com.example.data.ExtractedZee5Link
 import com.example.data.Zee5Catalog
 import com.example.ui.EpisodeFilterMode
 import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.tv.tvFocusRing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -338,6 +339,7 @@ private fun ExtractedLinkRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {

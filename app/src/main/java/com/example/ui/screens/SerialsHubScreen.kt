@@ -64,6 +64,7 @@ import com.example.data.SerialCategory
 import com.example.data.Zee5Catalog
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.VerifiedEmerald
+import com.example.ui.tv.tvFocusRing
 
 @Composable
 fun SerialsHubScreen(
@@ -207,6 +208,7 @@ fun SerialsHubScreen(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
+                                .tvFocusRing(RoundedCornerShape(50))
                                 .clip(RoundedCornerShape(50))
                                 .clickable { onOpenOfficialUrl(shortcut.url, shortcut.label) }
                                 .testTag("shortcut_${shortcut.id}")
@@ -426,6 +428,7 @@ private fun OfficialSerialCard(
         tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("serial_card_${serial.id}")
